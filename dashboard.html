@@ -1,39 +1,60 @@
-<!DOCTYPE html><html class="dark" lang="en" style=""><head>
-<meta charset="utf-8">
-<meta content="width=device-width, initial-scale=1.0" name="viewport">
-<title>StudyOS Main Dashboard</title>
-<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
-<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
-<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&amp;family=Plus+Jakarta+Sans:wght@100..900&amp;display=swap" rel="stylesheet">
-<style>
+<!DOCTYPE html>
+<html class="dark" lang="en" style="">
+
+<head>
+    <meta charset="utf-8">
+    <meta content="width=device-width, initial-scale=1.0" name="viewport">
+    <title>StudyOS Main Dashboard</title>
+    <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap"
+        rel="stylesheet">
+    <link
+        href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap"
+        rel="stylesheet">
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&amp;family=Plus+Jakarta+Sans:wght@100..900&amp;display=swap"
+        rel="stylesheet">
+    <style>
         .material-symbols-outlined {
             font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
         }
+
         .material-symbols-outlined.filled {
             font-variation-settings: 'FILL' 1;
         }
-        
+
         /* Custom scrollbar for a cleaner look */
         ::-webkit-scrollbar {
             width: 8px;
         }
+
         ::-webkit-scrollbar-track {
             background: transparent;
         }
+
         ::-webkit-scrollbar-thumb {
-            background: #2d3449; /* surface-variant */
+            background: #2d3449;
+            /* surface-variant */
             border-radius: 4px;
         }
+
         ::-webkit-scrollbar-thumb:hover {
-            background: #434656; /* outline-variant */
+            background: #434656;
+            /* outline-variant */
         }
-        
+
         /* Shimmer animation for AI actions */
         @keyframes shimmer {
-            0% { background-position: -200% center; }
-            100% { background-position: 200% center; }
+            0% {
+                background-position: -200% center;
+            }
+
+            100% {
+                background-position: 200% center;
+            }
         }
+
         .ai-shimmer-border {
             position: absolute;
             inset: 0;
@@ -48,8 +69,8 @@
             pointer-events: none;
         }
     </style>
-  <script src="dashboard.js"></script>  
-<script id="tailwind-config">
+    <script src="dashboard.js"></script>
+    <script id="tailwind-config">
         tailwind.config = {
             darkMode: "class",
             theme: {
@@ -142,280 +163,384 @@
         }
     </script>
 </head>
-<body class="bg-background text-on-background font-body-md text-body-md antialiased min-h-screen overflow-x-hidden selection:bg-primary-container selection:text-on-primary-container">
-<!-- JSON Component: SideNavBar -->
-<nav class="bg-surface-container dark:bg-surface-container-high/70 backdrop-blur-xl text-primary dark:text-primary-fixed-dim font-body-md text-body-md fixed inset-y-0 left-0 w-[280px] z-50 border-r border-outline-variant/30 shadow-2xl flex flex-col h-full p-6 space-y-4 group overflow-hidden hover:w-[320px] transition-[width] duration-500 ease-out">
-<!-- Brand / Profile Header -->
-<div class="flex items-center gap-4 px-4 py-2">
-<div class="w-10 h-10 rounded-xl bg-primary-container flex items-center justify-center ai-glow">
-<img alt="User Workspace Avatar" class="w-8 h-8 object-cover rounded-xl" data-alt="A sleek, futuristic abstract geometric 3D icon in bright electric blue, symbolizing an AI brain or neural network, set against a dark background. High contrast, studio lighting, hyper-detailed." src="https://lh3.googleusercontent.com/aida-public/AB6AXuAvta8Ysrn5zNiSiGusWubhrTrNn5rRQi45eb76iGMTRCp0GWM2AD-RE962_0JmaF-WsgcRQ_1mJOIdA8zXS0-vzfrOG58EffXDrT_JsTUqtrnpfmK3yfsl96ayU1A0KGTfks_Txjd1tmDnJh6-BsYER3wnG3um9kMDo8qbTSpissGtAVHVoJ5EBGoF9uPsCVWZxqDrt120gaASIXOKRAr9KEjEADBltRZ1aRpDWrxXVL-87_nE6IPW">
-</div>
-<div>
-<h1 class="font-headline-md text-headline-md font-bold text-primary">StudyOS</h1>
-<p class="font-body-md text-body-md text-on-surface-variant text-sm">AI Workspace</p>
-</div>
-</div>
-<!-- Navigation Links -->
-<div class="flex-1 space-y-2">
-<!-- Active Item: Library -->
-<a class="bg-primary-container text-on-primary-container rounded-xl transition-all duration-300 flex items-center gap-4 px-4 py-3 scale-95 active:scale-90 relative overflow-hidden group/item transition-transform duration-200 hover:scale-105 active:scale-95" href="#">
-<span class="material-symbols-outlined filled" data-icon="library_books">library_books</span>
-<span class="font-label-md text-label-md whitespace-nowrap">Library</span>
-<div class="absolute inset-0 bg-primary/10 opacity-0 group-hover/item:opacity-100 transition-opacity"></div>
-</a>
-<a class="text-on-surface-variant hover:text-on-surface hover:bg-surface-variant/50 transition-colors flex items-center gap-4 px-4 py-3 rounded-xl scale-95 active:scale-90 transition-transform duration-200 hover:scale-105 active:scale-95" href="#">
-<span class="material-symbols-outlined" data-icon="style">style</span>
-<span class="font-label-md text-label-md whitespace-nowrap">Flashcards</span>
-</a>
-<a class="text-on-surface-variant hover:text-on-surface hover:bg-surface-variant/50 transition-colors flex items-center gap-4 px-4 py-3 rounded-xl scale-95 active:scale-90 transition-transform duration-200 hover:scale-105 active:scale-95" href="#">
-<span class="material-symbols-outlined" data-icon="psychology">psychology</span>
-<span class="font-label-md text-label-md whitespace-nowrap">Exam Engine</span>
-</a><a class="text-on-surface-variant hover:text-on-surface hover:bg-surface-variant/50 transition-colors flex items-center gap-4 px-4 py-3 rounded-xl scale-95 active:scale-90 transition-transform duration-200 hover:scale-105 active:scale-95" href="#">
-<span class="material-symbols-outlined" data-icon="description">description</span>
-<span class="font-label-md text-label-md whitespace-nowrap">Smart Notes</span>
-</a>
-</div>
-<!-- Bottom Actions -->
-<div class="mt-auto space-y-2 pt-4 border-t border-outline-variant/30">
-<button class="w-full bg-surface-variant/40 hover:bg-surface-variant text-on-surface border border-outline-variant/50 rounded-xl px-4 py-3 flex items-center justify-center gap-2 transition-colors scale-95 active:scale-90">
-<span class="material-symbols-outlined text-[18px]">add</span>
-<span class="font-label-md text-label-md whitespace-nowrap">New Study Session</span>
-</button>
-<a class="text-on-surface-variant hover:text-on-surface hover:bg-surface-variant/50 transition-colors flex items-center gap-4 px-4 py-3 rounded-xl scale-95 active:scale-90 transition-transform duration-200 hover:scale-105 active:scale-95" href="#">
-<span class="material-symbols-outlined" data-icon="settings">settings</span>
-<span class="font-label-md text-label-md whitespace-nowrap">Settings</span>
-</a>
-<a class="text-on-surface-variant hover:text-error hover:bg-error-container/10 transition-colors flex items-center gap-4 px-4 py-3 rounded-xl scale-95 active:scale-90 transition-transform duration-200 hover:scale-105 active:scale-95" href="#">
-<span class="material-symbols-outlined" data-icon="logout">logout</span>
-<span class="font-label-md text-label-md whitespace-nowrap">Logout</span>
-</a>
-</div>
-</nav>
-<!-- JSON Component: TopAppBar -->
-<header class="bg-surface/80 dark:bg-surface-dim/80 backdrop-blur-md text-primary font-headline-md text-headline-md fixed top-0 right-0 left-[280px] h-16 z-40 border-b border-outline-variant/20 flex justify-between items-center px-8">
-<!-- Brand -->
-<div class="flex items-center gap-2">
-<span class="material-symbols-outlined text-primary text-[28px] filled">school</span>
-<span class="font-headline-md text-headline-md font-bold tracking-tight text-primary">StudyOS</span>
-</div>
-<!-- Right Actions -->
-<div class="flex items-center gap-4">
-<!-- Search -->
-<div class="relative hidden lg:block group">
-<span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant text-[20px]">search</span>
-<input class="bg-surface-container-low border border-outline-variant/40 rounded-full py-2 pl-10 pr-4 text-on-surface font-body-md text-body-md text-sm focus:ring-2 focus:ring-primary focus:outline-none focus:border-primary transition-all w-64 focus:w-80 placeholder:text-on-surface-variant/50" placeholder="Search knowledge base..." type="text">
-</div>
-<!-- Icons -->
-<button class="text-on-surface-variant hover:bg-primary/10 rounded-full p-2 transition-all focus:ring-2 focus:ring-primary focus:outline-none flex items-center justify-center relative">
-<span class="material-symbols-outlined" data-icon="notifications">notifications</span>
-<span class="absolute top-2 right-2 w-2 h-2 bg-primary rounded-full"></span>
-</button>
-<button class="text-on-surface-variant hover:bg-primary/10 rounded-full p-2 transition-all focus:ring-2 focus:ring-primary focus:outline-none flex items-center justify-center">
-<span class="material-symbols-outlined" data-icon="help">help</span>
-</button>
-<!-- Mini Profile for Top Bar -->
-<div class="w-8 h-8 rounded-full overflow-hidden border border-outline-variant/50 ml-2 cursor-pointer hover:border-primary transition-colors">
-<img alt="User avatar" class="object-cover w-full h-full" data-alt="A professional headshot of a young student, male, with short dark hair, wearing a casual dark blue collared shirt. He has a subtle smile. The lighting is soft and modern, casting a gentle glow on one side of his face. The background is a blurred abstract dark office setting. The overall mood is approachable, intelligent, and focused, fitting for a premium educational platform." src="https://lh3.googleusercontent.com/aida-public/AB6AXuAxJ2PIRzdI22ydF67WSsnxrpLb--WL1lHakFm__h7lCURML6vamlF1O2Uc5o7QogdZtlajhJ3HyvaYfR7Ip8DD1sga4L_sl8xLlAmGcIs1M9W17p_QTH97v6QZUR17ZxE6D288CdPoPxBX_jkNDbAi09BhJ-owRqoo93m_hwetG0u3hicbXoTsBVn3tXbJTxhcUYvoHeCwLxtB9IXskeormJXhthYxnFaXb3zLMt9A6B8gNyqYsLSf">
-</div>
-</div>
-</header>
-<!-- Main Content Canvas -->
-<main class="ml-[280px] pt-24 px-8 pb-16">
-<div class="max-w-container-max mx-auto lg:grid lg:grid-cols-12 lg:gap-8 items-start">
-<!-- Left Column -->
-<div class="lg:col-span-8 space-y-12">
-<!-- Hero / Quick Action Area -->
-<section class="relative bg-surface-container-high rounded-2xl p-8 overflow-hidden border border-outline-variant/30 shadow-2xl flex flex-col md:flex-row items-center justify-between gap-8 group">
-<!-- Background ambient glow -->
-<div class="absolute -top-24 -right-24 w-96 h-96 bg-primary/10 rounded-full blur-3xl group-hover:bg-primary/20 transition-all duration-700 pointer-events-none"></div>
-<div class="relative z-10 flex-1 space-y-4">
-<div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary/10 border border-primary/20 text-primary font-label-md text-label-md text-xs mb-2">
-<span class="material-symbols-outlined text-[14px]">auto_awesome</span>
-                        AI Revision Engine Active
+
+<body
+    class="bg-background text-on-background font-body-md text-body-md antialiased min-h-screen overflow-x-hidden selection:bg-primary-container selection:text-on-primary-container">
+    <!-- JSON Component: SideNavBar -->
+    <nav
+        class="bg-surface-container dark:bg-surface-container-high/70 backdrop-blur-xl text-primary dark:text-primary-fixed-dim font-body-md text-body-md fixed inset-y-0 left-0 w-[280px] z-50 border-r border-outline-variant/30 shadow-2xl flex flex-col h-full p-6 space-y-4 group overflow-hidden hover:w-[320px] transition-[width] duration-500 ease-out">
+        <!-- Brand / Profile Header -->
+        <div class="flex items-center gap-4 px-4 py-2">
+            <div class="w-10 h-10 rounded-xl bg-primary-container flex items-center justify-center ai-glow">
+                <img alt="User Workspace Avatar" class="w-8 h-8 object-cover rounded-xl"
+                    data-alt="A sleek, futuristic abstract geometric 3D icon in bright electric blue, symbolizing an AI brain or neural network, set against a dark background. High contrast, studio lighting, hyper-detailed."
+                    src="https://lh3.googleusercontent.com/aida-public/AB6AXuAvta8Ysrn5zNiSiGusWubhrTrNn5rRQi45eb76iGMTRCp0GWM2AD-RE962_0JmaF-WsgcRQ_1mJOIdA8zXS0-vzfrOG58EffXDrT_JsTUqtrnpfmK3yfsl96ayU1A0KGTfks_Txjd1tmDnJh6-BsYER3wnG3um9kMDo8qbTSpissGtAVHVoJ5EBGoF9uPsCVWZxqDrt120gaASIXOKRAr9KEjEADBltRZ1aRpDWrxXVL-87_nE6IPW">
+            </div>
+            <div>
+                <h1 class="font-headline-md text-headline-md font-bold text-primary">StudyOS</h1>
+                <p class="font-body-md text-body-md text-on-surface-variant text-sm">AI Workspace</p>
+            </div>
+        </div>
+        <!-- Navigation Links -->
+        <div class="flex-1 space-y-2">
+            <!-- Active Item: Dashboard -->
+            <a class="bg-primary-container text-on-primary-container rounded-xl transition-all duration-300 flex items-center gap-4 px-4 py-3 scale-95 active:scale-90 relative overflow-hidden group/item transition-transform duration-200 hover:scale-105 active:scale-95"
+                href="#">
+                <span class="material-symbols-outlined filled" data-icon="dashboard">dashboard</span>
+                <span class="font-label-md text-label-md whitespace-nowrap">Dashboard</span>
+                <div class="absolute inset-0 bg-primary/10 opacity-0 group-hover/item:opacity-100 transition-opacity">
+                </div>
+            </a>
+            <a class="text-on-surface-variant hover:text-on-surface hover:bg-surface-variant/50 transition-colors flex items-center gap-4 px-4 py-3 rounded-xl scale-95 active:scale-90 transition-transform duration-200 hover:scale-105 active:scale-95"
+                href="#">
+                <span class="material-symbols-outlined filled" data-icon="library_books">library_books</span>
+                <span class="font-label-md text-label-md whitespace-nowrap">Library</span>
+            </a>
+            <a class="text-on-surface-variant hover:text-on-surface hover:bg-surface-variant/50 transition-colors flex items-center gap-4 px-4 py-3 rounded-xl scale-95 active:scale-90 transition-transform duration-200 hover:scale-105 active:scale-95"
+                href="#">
+                <span class="material-symbols-outlined" data-icon="style">style</span>
+                <span class="font-label-md text-label-md whitespace-nowrap">Flashcards</span>
+            </a>
+            <a class="text-on-surface-variant hover:text-on-surface hover:bg-surface-variant/50 transition-colors flex items-center gap-4 px-4 py-3 rounded-xl scale-95 active:scale-90 transition-transform duration-200 hover:scale-105 active:scale-95"
+                href="#">
+                <span class="material-symbols-outlined" data-icon="psychology">psychology</span>
+                <span class="font-label-md text-label-md whitespace-nowrap">Exam Engine</span>
+            </a><a
+                class="text-on-surface-variant hover:text-on-surface hover:bg-surface-variant/50 transition-colors flex items-center gap-4 px-4 py-3 rounded-xl scale-95 active:scale-90 transition-transform duration-200 hover:scale-105 active:scale-95"
+                href="#">
+                <span class="material-symbols-outlined" data-icon="description">description</span>
+                <span class="font-label-md text-label-md whitespace-nowrap">Smart Notes</span>
+            </a>
+        </div>
+        <!-- Bottom Actions -->
+        <div class="mt-auto space-y-2 pt-4 border-t border-outline-variant/30">
+            <button
+                class="w-full bg-surface-variant/40 hover:bg-surface-variant text-on-surface border border-outline-variant/50 rounded-xl px-4 py-3 flex items-center justify-center gap-2 transition-colors scale-95 active:scale-90">
+                <span class="material-symbols-outlined text-[18px]">add</span>
+                <span class="font-label-md text-label-md whitespace-nowrap">New Study Session</span>
+            </button>
+            <a class="text-on-surface-variant hover:text-on-surface hover:bg-surface-variant/50 transition-colors flex items-center gap-4 px-4 py-3 rounded-xl scale-95 active:scale-90 transition-transform duration-200 hover:scale-105 active:scale-95"
+                href="#">
+                <span class="material-symbols-outlined" data-icon="settings">settings</span>
+                <span class="font-label-md text-label-md whitespace-nowrap">Settings</span>
+            </a>
+            <a class="text-on-surface-variant hover:text-error hover:bg-error-container/10 transition-colors flex items-center gap-4 px-4 py-3 rounded-xl scale-95 active:scale-90 transition-transform duration-200 hover:scale-105 active:scale-95"
+                href="#" id="logout">
+                <span class="material-symbols-outlined" data-icon="logout">logout</span>
+                <span class="font-label-md text-label-md whitespace-nowrap" >Logout</span>
+            </a>
+        </div>
+    </nav>
+    <!-- JSON Component: TopAppBar -->
+    <header
+        class="bg-surface/80 dark:bg-surface-dim/80 backdrop-blur-md text-primary font-headline-md text-headline-md fixed top-0 right-0 left-[280px] h-16 z-40 border-b border-outline-variant/20 flex justify-between items-center px-8">
+        <!-- Brand -->
+        <div class="flex items-center gap-2">
+            <span class="material-symbols-outlined text-primary text-[28px] filled">school</span>
+            <span class="font-headline-md text-headline-md font-bold tracking-tight text-primary">StudyOS</span>
+        </div>
+        <!-- Right Actions -->
+        <div class="flex items-center gap-4">
+            <!-- Search -->
+            <div class="relative hidden lg:block group">
+                <span
+                    class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant text-[20px]">search</span>
+                <input
+                    class="bg-surface-container-low border border-outline-variant/40 rounded-full py-2 pl-10 pr-4 text-on-surface font-body-md text-body-md text-sm focus:ring-2 focus:ring-primary focus:outline-none focus:border-primary transition-all w-64 focus:w-80 placeholder:text-on-surface-variant/50"
+                    placeholder="Search knowledge base..." type="text">
+            </div>
+            <!-- Icons -->
+            <button
+                class="text-on-surface-variant hover:bg-primary/10 rounded-full p-2 transition-all focus:ring-2 focus:ring-primary focus:outline-none flex items-center justify-center relative">
+                <span class="material-symbols-outlined" data-icon="notifications">notifications</span>
+                <span class="absolute top-2 right-2 w-2 h-2 bg-primary rounded-full"></span>
+            </button>
+            <button
+                class="text-on-surface-variant hover:bg-primary/10 rounded-full p-2 transition-all focus:ring-2 focus:ring-primary focus:outline-none flex items-center justify-center">
+                <span class="material-symbols-outlined" data-icon="help">help</span>
+            </button>
+            <!-- Mini Profile for Top Bar -->
+            <div
+                class="w-8 h-8 rounded-full overflow-hidden border border-outline-variant/50 ml-2 cursor-pointer hover:border-primary transition-colors">
+                <img alt="User avatar" class="object-cover w-full h-full"
+                    data-alt="A professional headshot of a young student, male, with short dark hair, wearing a casual dark blue collared shirt. He has a subtle smile. The lighting is soft and modern, casting a gentle glow on one side of his face. The background is a blurred abstract dark office setting. The overall mood is approachable, intelligent, and focused, fitting for a premium educational platform."
+                    src="https://lh3.googleusercontent.com/aida-public/AB6AXuAxJ2PIRzdI22ydF67WSsnxrpLb--WL1lHakFm__h7lCURML6vamlF1O2Uc5o7QogdZtlajhJ3HyvaYfR7Ip8DD1sga4L_sl8xLlAmGcIs1M9W17p_QTH97v6QZUR17ZxE6D288CdPoPxBX_jkNDbAi09BhJ-owRqoo93m_hwetG0u3hicbXoTsBVn3tXbJTxhcUYvoHeCwLxtB9IXskeormJXhthYxnFaXb3zLMt9A6B8gNyqYsLSf">
+            </div>
+        </div>
+    </header>
+    <!-- Main Content Canvas -->
+    <main class="ml-[280px] pt-24 px-8 pb-16">
+        <div class="max-w-container-max mx-auto lg:grid lg:grid-cols-12 lg:gap-8 items-start">
+            <!-- Left Column -->
+            <div class="lg:col-span-8 space-y-12">
+                <!-- Hero / Quick Action Area -->
+                <section
+                    class="relative bg-surface-container-high rounded-2xl p-8 overflow-hidden border border-outline-variant/30 shadow-2xl flex flex-col md:flex-row items-center justify-between gap-8 group">
+                    <!-- Background ambient glow -->
+                    <div
+                        class="absolute -top-24 -right-24 w-96 h-96 bg-primary/10 rounded-full blur-3xl group-hover:bg-primary/20 transition-all duration-700 pointer-events-none">
                     </div>
-<h1 class="font-display-lg text-display-lg text-on-surface">Ready to dive back in, Alex?</h1>
-<p class="font-body-lg text-body-lg text-on-surface-variant max-w-2xl">Your personalized AI tutor has analyzed your latest notes and is ready to test your knowledge on Organic Chemistry.</p>
-</div>
-<div class="relative z-10 shrink-0">
-<button class="relative bg-primary text-on-primary font-label-md text-label-md px-8 py-4 rounded-xl flex items-center gap-3 hover:bg-primary-container hover:text-on-primary-container transition-all shadow-[0_0_20px_rgba(46,91,255,0.3)] hover:shadow-[0_0_30px_rgba(46,91,255,0.5)] active:scale-95 group/btn">
-<span class="material-symbols-outlined transition-transform group-hover/btn:rotate-12">chat</span>
-                        Start New Chat
-                        <div class="ai-shimmer-border"></div>
-</button>
-</div>
-</section>
-<!-- Grid Section 1: Latest Folders (Bento Style) -->
-<section>
-<div class="flex items-center justify-between mb-6">
-<h2 class="font-headline-md text-headline-md text-on-surface flex items-center gap-2">
-<span class="material-symbols-outlined text-primary">folder_open</span>
-                        Latest Folders
-                    </h2>
-<button class="text-primary hover:text-primary-fixed-dim font-label-md text-label-md transition-colors flex items-center gap-1">
-                        View All <span class="material-symbols-outlined text-[18px]">arrow_forward</span>
-</button>
-</div>
-<div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-<!-- Folder Card 1 -->
-<div class="bg-surface-container-low/60 backdrop-blur-md border border-outline-variant/30 rounded-xl p-6 hover:border-primary/60 hover:bg-surface-container-low transition-all cursor-pointer group flex flex-col h-full relative overflow-hidden hover:shadow-lg hover:z-10 duration-300 hover:scale-[1.02] hover:shadow-xl hover:scale-110 hover:shadow-[0_0_30px_rgba(46,91,255,0.5)]">
-<div class="absolute top-0 right-0 w-16 h-16 bg-emerald-500/10 rounded-bl-3xl -z-10 group-hover:bg-emerald-500/20 transition-colors"></div>
-<div class="w-12 h-12 rounded-lg bg-surface-variant flex items-center justify-center mb-4 text-emerald-400 group-hover:scale-110 transition-transform">
-<span class="material-symbols-outlined">science</span>
-</div>
-<h3 class="font-headline-lg-mobile text-headline-lg-mobile text-on-surface mb-1">Biology 101</h3>
-<p class="font-body-md text-body-md text-on-surface-variant text-sm mb-4 flex-1">Cell structure, genetics, and evolution fundamentals.</p>
-<div class="flex items-center justify-between mt-auto pt-4 border-t border-outline-variant/20">
-<span class="font-label-md text-label-md text-on-surface-variant text-xs">24 Items</span>
-<span class="material-symbols-outlined text-on-surface-variant group-hover:text-primary transition-colors text-[20px]">more_horiz</span>
-</div>
-</div>
-<!-- Folder Card 2 -->
-<div class="bg-surface-container-low/60 backdrop-blur-md border border-outline-variant/30 rounded-xl p-6 hover:border-primary/60 hover:bg-surface-container-low transition-all cursor-pointer group flex flex-col h-full relative overflow-hidden hover:shadow-lg hover:z-10 duration-300 hover:scale-[1.02] hover:shadow-xl hover:scale-110 hover:shadow-[0_0_30px_rgba(46,91,255,0.5)]">
-<div class="absolute top-0 right-0 w-16 h-16 bg-blue-500/10 rounded-bl-3xl -z-10 group-hover:bg-blue-500/20 transition-colors"></div>
-<div class="w-12 h-12 rounded-lg bg-surface-variant flex items-center justify-center mb-4 text-blue-400 group-hover:scale-110 transition-transform">
-<span class="material-symbols-outlined">hexagon</span>
-</div>
-<h3 class="font-headline-lg-mobile text-headline-lg-mobile text-on-surface mb-1">Organic Chemistry</h3>
-<p class="font-body-md text-body-md text-on-surface-variant text-sm mb-4 flex-1">Reaction mechanisms and molecular structures.</p>
-<div class="flex items-center justify-between mt-auto pt-4 border-t border-outline-variant/20">
-<span class="font-label-md text-label-md text-on-surface-variant text-xs">18 Items</span>
-<span class="material-symbols-outlined text-on-surface-variant group-hover:text-primary transition-colors text-[20px]">more_horiz</span>
-</div>
-</div>
-<!-- Folder Card 3 -->
-<div class="bg-surface-container-low/60 backdrop-blur-md border border-outline-variant/30 rounded-xl p-6 hover:border-primary/60 hover:bg-surface-container-low transition-all cursor-pointer group flex flex-col h-full relative overflow-hidden hover:shadow-lg hover:z-10 duration-300 hover:scale-[1.02] hover:shadow-xl hover:scale-110 hover:shadow-[0_0_30px_rgba(46,91,255,0.5)]">
-<div class="absolute top-0 right-0 w-16 h-16 bg-purple-500/10 rounded-bl-3xl -z-10 group-hover:bg-purple-500/20 transition-colors"></div>
-<div class="w-12 h-12 rounded-lg bg-surface-variant flex items-center justify-center mb-4 text-purple-400 group-hover:scale-110 transition-transform">
-<span class="material-symbols-outlined">functions</span>
-</div>
-<h3 class="font-headline-lg-mobile text-headline-lg-mobile text-on-surface mb-1">Calculus III</h3>
-<p class="font-body-md text-body-md text-on-surface-variant text-sm mb-4 flex-1">Multivariable calculus and vector analysis.</p>
-<div class="flex items-center justify-between mt-auto pt-4 border-t border-outline-variant/20">
-<span class="font-label-md text-label-md text-on-surface-variant text-xs">32 Items</span>
-<span class="material-symbols-outlined text-on-surface-variant group-hover:text-primary transition-colors text-[20px]">more_horiz</span>
-</div>
-</div>
-<!-- Folder Card 4 -->
-<div class="bg-surface-container-low/60 backdrop-blur-md border border-outline-variant/30 rounded-xl p-6 hover:border-primary/60 hover:bg-surface-container-low transition-all cursor-pointer group flex flex-col h-full relative overflow-hidden hover:shadow-lg hover:z-10 duration-300 hover:scale-[1.02] hover:shadow-xl hover:scale-110 hover:shadow-[0_0_30px_rgba(46,91,255,0.5)]">
-<div class="absolute top-0 right-0 w-16 h-16 bg-orange-500/10 rounded-bl-3xl -z-10 group-hover:bg-orange-500/20 transition-colors"></div>
-<div class="w-12 h-12 rounded-lg bg-surface-variant flex items-center justify-center mb-4 text-orange-400 group-hover:scale-110 transition-transform">
-<span class="material-symbols-outlined">menu_book</span>
-</div>
-<h3 class="font-headline-lg-mobile text-headline-lg-mobile text-on-surface mb-1">Modern Literature</h3>
-<p class="font-body-md text-body-md text-on-surface-variant text-sm mb-4 flex-1">20th-century novels and critical essays.</p>
-<div class="flex items-center justify-between mt-auto pt-4 border-t border-outline-variant/20">
-<span class="font-label-md text-label-md text-on-surface-variant text-xs">12 Items</span>
-<span class="material-symbols-outlined text-on-surface-variant group-hover:text-primary transition-colors text-[20px]">more_horiz</span>
-</div>
-</div>
-</div>
-</section>
-<!-- Grid Section 2: Recent Chats -->
-<section>
-<div class="flex items-center justify-between mb-6">
-<h2 class="font-headline-md text-headline-md text-on-surface flex items-center gap-2">
-<span class="material-symbols-outlined text-primary">history</span>
-                        Recent Chats
-                    </h2>
-</div>
-<div class="space-y-3">
-<!-- Chat Item 1 -->
-<div class="bg-surface-container/50 border border-outline-variant/20 rounded-xl p-4 flex items-center gap-5 hover:bg-surface-container-high hover:border-outline-variant/50 transition-all cursor-pointer group">
-<div class="w-10 h-10 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center shrink-0">
-<span class="material-symbols-outlined text-[20px]">smart_toy</span>
-</div>
-<div class="flex-1 min-w-0">
-<h4 class="font-label-md text-label-md text-on-surface truncate mb-0.5 group-hover:text-primary transition-colors">Explaining SN1 vs SN2 Reactions</h4>
-<p class="font-body-md text-body-md text-on-surface-variant text-sm truncate">"The key difference lies in the number of steps. SN1 is a two-step process where..."</p>
-</div>
-<div class="shrink-0 text-right">
-<span class="font-code-sm text-code-sm text-on-surface-variant/70 block">2 hrs ago</span>
-<span class="inline-block w-2 h-2 rounded-full bg-primary mt-1"></span>
-</div>
-</div>
-<!-- Chat Item 2 -->
-<div class="bg-surface-container/50 border border-outline-variant/20 rounded-xl p-4 flex items-center gap-5 hover:bg-surface-container-high hover:border-outline-variant/50 transition-all cursor-pointer group">
-<div class="w-10 h-10 rounded-full bg-surface-variant text-on-surface-variant flex items-center justify-center shrink-0">
-<span class="material-symbols-outlined text-[20px]">smart_toy</span>
-</div>
-<div class="flex-1 min-w-0">
-<h4 class="font-label-md text-label-md text-on-surface truncate mb-0.5 group-hover:text-primary transition-colors">Reviewing Krebs Cycle Steps</h4>
-<p class="font-body-md text-body-md text-on-surface-variant text-sm truncate">"Let's break down the citric acid cycle. It begins with the condensation of acetyl-CoA..."</p>
-</div>
-<div class="shrink-0 text-right">
-<span class="font-code-sm text-code-sm text-on-surface-variant/70 block">Yesterday</span>
-</div>
-</div>
-<!-- Chat Item 3 -->
-<div class="bg-surface-container/50 border border-outline-variant/20 rounded-xl p-4 flex items-center gap-5 hover:bg-surface-container-high hover:border-outline-variant/50 transition-all cursor-pointer group">
-<div class="w-10 h-10 rounded-full bg-surface-variant text-on-surface-variant flex items-center justify-center shrink-0">
-<span class="material-symbols-outlined text-[20px]">smart_toy</span>
-</div>
-<div class="flex-1 min-w-0">
-<h4 class="font-label-md text-label-md text-on-surface truncate mb-0.5 group-hover:text-primary transition-colors">Practice Quiz: Vector Calculus</h4>
-<p class="font-body-md text-body-md text-on-surface-variant text-sm truncate">"You scored 8/10 on the practice test. Let's review the questions you missed regarding line integrals."</p>
-</div>
-<div class="shrink-0 text-right">
-<span class="font-code-sm text-code-sm text-on-surface-variant/70 block">Mon, 10:45 AM</span>
-</div>
-</div>
-</div>
-</section>
-</div>
-<!-- Right Column -->
-<div class="lg:col-span-4 space-y-6 mt-12 lg:mt-0">
-<!-- Activity Overview Card -->
-<div class="bg-surface-container-low/60 backdrop-blur-md border border-outline-variant/30 rounded-xl p-6">
-<h3 class="font-headline-md text-headline-md text-on-surface mb-6">Activity Overview</h3>
-<div class="space-y-6">
-<!-- Row 1 -->
-<div class="flex items-center justify-between pb-6 border-b border-outline-variant/20">
-<div class="flex items-center gap-3">
-<div class="w-8 h-8 rounded-full bg-primary/10 text-primary flex items-center justify-center">
-<span class="material-symbols-outlined text-[18px]">description</span>
-</div>
-<span class="font-body-md text-body-md text-on-surface">Notes Created</span>
-</div>
-<span class="font-headline-md text-headline-md text-on-surface font-bold">17</span>
-</div>
-<!-- Row 2 -->
-<div class="flex items-center justify-between pb-6 border-b border-outline-variant/20">
-<div class="flex items-center gap-3">
-<div class="w-8 h-8 rounded-full bg-blue-500/10 text-blue-400 flex items-center justify-center">
-<span class="material-symbols-outlined text-[18px]">style</span>
-</div>
-<span class="font-body-md text-body-md text-on-surface">Flashcards Reviewed</span>
-</div>
-<span class="font-headline-md text-headline-md text-on-surface font-bold">42</span>
-</div>
-<!-- Row 3 -->
-<div class="flex items-center justify-between">
-<div class="flex items-center gap-3">
-<div class="w-8 h-8 rounded-full bg-orange-500/10 text-orange-400 flex items-center justify-center">
-<span class="material-symbols-outlined text-[18px]">local_fire_department</span>
-</div>
-<span class="font-body-md text-body-md text-on-surface">Current Streak</span>
-</div>
-<div class="flex items-baseline gap-1">
-<span class="font-headline-md text-headline-md text-on-surface font-bold">15</span>
-<span class="font-label-md text-label-md text-on-surface-variant">days</span>
-</div>
-</div>
-</div>
-</div>
-<!-- Knowledge Graph Card -->
-<div class="bg-surface-container-low/60 backdrop-blur-md border border-outline-variant/30 rounded-xl p-8 flex flex-col items-center justify-center min-h-[280px] relative overflow-hidden group cursor-pointer hover:border-primary/50 transition-colors">
-<div class="absolute inset-0 bg-gradient-to-b from-transparent to-primary/5 opacity-50"></div>
-<div class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-32 h-32 bg-primary/20 rounded-full blur-3xl group-hover:bg-primary/30 transition-colors"></div>
-<div class="relative z-10 flex flex-col items-center text-center">
-<span class="material-symbols-outlined text-[48px] text-on-surface-variant mb-4 group-hover:text-primary transition-colors">psychology</span>
-<h3 class="font-label-md text-label-md text-on-surface tracking-widest uppercase mb-2">Knowledge Graph</h3>
-<p class="font-body-md text-body-md text-on-surface-variant text-sm">Connecting concepts...</p>
-</div>
-</div>
-</div>
-</div>
-</main>
+                    <div class="relative z-10 flex-1 space-y-4">
+                        <div
+                            class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary/10 border border-primary/20 text-primary font-label-md text-label-md text-xs mb-2">
+                            <span class="material-symbols-outlined text-[14px]">auto_awesome</span>
+                            AI Revision Engine Active
+                        </div>
+                        <h1 class="font-display-lg text-display-lg text-on-surface">Ready to dive back in,<p id="name"></p></h1>
+                        <p class="font-body-lg text-body-lg text-on-surface-variant max-w-2xl">Your personalized AI
+                            tutor has analyzed your latest notes and is ready to test your knowledge on Organic
+                            Chemistry.</p>
+                    </div>
+                    <div class="relative z-10 shrink-0">
+                        <button
+                            class="relative bg-primary text-on-primary font-label-md text-label-md px-8 py-4 rounded-xl flex items-center gap-3 hover:bg-primary-container hover:text-on-primary-container transition-all shadow-[0_0_20px_rgba(46,91,255,0.3)] hover:shadow-[0_0_30px_rgba(46,91,255,0.5)] active:scale-95 group/btn">
+                            <span
+                                class="material-symbols-outlined transition-transform group-hover/btn:rotate-12">chat</span>
+                            Start New Chat
+                            <div class="ai-shimmer-border"></div>
+                        </button>
+                    </div>
+                </section>
+                <!-- Grid Section 1: Latest Folders (Bento Style) -->
+                <section>
+                    <div class="flex items-center justify-between mb-6">
+                        <h2 class="font-headline-md text-headline-md text-on-surface flex items-center gap-2">
+                            <span class="material-symbols-outlined text-primary">folder_open</span>
+                            Latest Folders
+                        </h2>
+                        <button
+                            class="text-primary hover:text-primary-fixed-dim font-label-md text-label-md transition-colors flex items-center gap-1">
+                            View All <span class="material-symbols-outlined text-[18px]">arrow_forward</span>
+                        </button>
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <!-- Folder Card 1 -->
+                        <div
+                            class="bg-surface-container-low/60 backdrop-blur-md border border-outline-variant/30 rounded-xl p-6 hover:border-primary/60 hover:bg-surface-container-low transition-all cursor-pointer group flex flex-col h-full relative overflow-hidden hover:shadow-lg hover:z-10 duration-300 hover:scale-[1.02] hover:shadow-xl hover:scale-110 hover:shadow-[0_0_30px_rgba(46,91,255,0.5)]">
+                            <div
+                                class="absolute top-0 right-0 w-16 h-16 bg-emerald-500/10 rounded-bl-3xl -z-10 group-hover:bg-emerald-500/20 transition-colors">
+                            </div>
+                            <div
+                                class="w-12 h-12 rounded-lg bg-surface-variant flex items-center justify-center mb-4 text-emerald-400 group-hover:scale-110 transition-transform">
+                                <span class="material-symbols-outlined">science</span>
+                            </div>
+                            <h3 class="font-headline-lg-mobile text-headline-lg-mobile text-on-surface mb-1">Biology 101
+                            </h3>
+                            <p class="font-body-md text-body-md text-on-surface-variant text-sm mb-4 flex-1">Cell
+                                structure, genetics, and evolution fundamentals.</p>
+                            <div
+                                class="flex items-center justify-between mt-auto pt-4 border-t border-outline-variant/20">
+                                <span class="font-label-md text-label-md text-on-surface-variant text-xs">24
+                                    Items</span>
+                                <span
+                                    class="material-symbols-outlined text-on-surface-variant group-hover:text-primary transition-colors text-[20px]">more_horiz</span>
+                            </div>
+                        </div>
+                        <!-- Folder Card 2 -->
+                        <div
+                            class="bg-surface-container-low/60 backdrop-blur-md border border-outline-variant/30 rounded-xl p-6 hover:border-primary/60 hover:bg-surface-container-low transition-all cursor-pointer group flex flex-col h-full relative overflow-hidden hover:shadow-lg hover:z-10 duration-300 hover:scale-[1.02] hover:shadow-xl hover:scale-110 hover:shadow-[0_0_30px_rgba(46,91,255,0.5)]">
+                            <div
+                                class="absolute top-0 right-0 w-16 h-16 bg-blue-500/10 rounded-bl-3xl -z-10 group-hover:bg-blue-500/20 transition-colors">
+                            </div>
+                            <div
+                                class="w-12 h-12 rounded-lg bg-surface-variant flex items-center justify-center mb-4 text-blue-400 group-hover:scale-110 transition-transform">
+                                <span class="material-symbols-outlined">hexagon</span>
+                            </div>
+                            <h3 class="font-headline-lg-mobile text-headline-lg-mobile text-on-surface mb-1">Organic
+                                Chemistry</h3>
+                            <p class="font-body-md text-body-md text-on-surface-variant text-sm mb-4 flex-1">Reaction
+                                mechanisms and molecular structures.</p>
+                            <div
+                                class="flex items-center justify-between mt-auto pt-4 border-t border-outline-variant/20">
+                                <span class="font-label-md text-label-md text-on-surface-variant text-xs">18
+                                    Items</span>
+                                <span
+                                    class="material-symbols-outlined text-on-surface-variant group-hover:text-primary transition-colors text-[20px]">more_horiz</span>
+                            </div>
+                        </div>
+                        <!-- Folder Card 3 -->
+                        <div
+                            class="bg-surface-container-low/60 backdrop-blur-md border border-outline-variant/30 rounded-xl p-6 hover:border-primary/60 hover:bg-surface-container-low transition-all cursor-pointer group flex flex-col h-full relative overflow-hidden hover:shadow-lg hover:z-10 duration-300 hover:scale-[1.02] hover:shadow-xl hover:scale-110 hover:shadow-[0_0_30px_rgba(46,91,255,0.5)]">
+                            <div
+                                class="absolute top-0 right-0 w-16 h-16 bg-purple-500/10 rounded-bl-3xl -z-10 group-hover:bg-purple-500/20 transition-colors">
+                            </div>
+                            <div
+                                class="w-12 h-12 rounded-lg bg-surface-variant flex items-center justify-center mb-4 text-purple-400 group-hover:scale-110 transition-transform">
+                                <span class="material-symbols-outlined">functions</span>
+                            </div>
+                            <h3 class="font-headline-lg-mobile text-headline-lg-mobile text-on-surface mb-1">Calculus
+                                III</h3>
+                            <p class="font-body-md text-body-md text-on-surface-variant text-sm mb-4 flex-1">
+                                Multivariable calculus and vector analysis.</p>
+                            <div
+                                class="flex items-center justify-between mt-auto pt-4 border-t border-outline-variant/20">
+                                <span class="font-label-md text-label-md text-on-surface-variant text-xs">32
+                                    Items</span>
+                                <span
+                                    class="material-symbols-outlined text-on-surface-variant group-hover:text-primary transition-colors text-[20px]">more_horiz</span>
+                            </div>
+                        </div>
+                        <!-- Folder Card 4 -->
+                        <div
+                            class="bg-surface-container-low/60 backdrop-blur-md border border-outline-variant/30 rounded-xl p-6 hover:border-primary/60 hover:bg-surface-container-low transition-all cursor-pointer group flex flex-col h-full relative overflow-hidden hover:shadow-lg hover:z-10 duration-300 hover:scale-[1.02] hover:shadow-xl hover:scale-110 hover:shadow-[0_0_30px_rgba(46,91,255,0.5)]">
+                            <div
+                                class="absolute top-0 right-0 w-16 h-16 bg-orange-500/10 rounded-bl-3xl -z-10 group-hover:bg-orange-500/20 transition-colors">
+                            </div>
+                            <div
+                                class="w-12 h-12 rounded-lg bg-surface-variant flex items-center justify-center mb-4 text-orange-400 group-hover:scale-110 transition-transform">
+                                <span class="material-symbols-outlined">menu_book</span>
+                            </div>
+                            <h3 class="font-headline-lg-mobile text-headline-lg-mobile text-on-surface mb-1">Modern
+                                Literature</h3>
+                            <p class="font-body-md text-body-md text-on-surface-variant text-sm mb-4 flex-1">
+                                20th-century novels and critical essays.</p>
+                            <div
+                                class="flex items-center justify-between mt-auto pt-4 border-t border-outline-variant/20">
+                                <span class="font-label-md text-label-md text-on-surface-variant text-xs">12
+                                    Items</span>
+                                <span
+                                    class="material-symbols-outlined text-on-surface-variant group-hover:text-primary transition-colors text-[20px]">more_horiz</span>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+                <!-- Grid Section 2: Recent Chats -->
+                <section>
+                    <div class="flex items-center justify-between mb-6">
+                        <h2 class="font-headline-md text-headline-md text-on-surface flex items-center gap-2">
+                            <span class="material-symbols-outlined text-primary">history</span>
+                            Recent Chats
+                        </h2>
+                    </div>
+                    <div class="space-y-3">
+                        <!-- Chat Item 1 -->
+                        <div
+                            class="bg-surface-container/50 border border-outline-variant/20 rounded-xl p-4 flex items-center gap-5 hover:bg-surface-container-high hover:border-outline-variant/50 transition-all cursor-pointer group">
+                            <div
+                                class="w-10 h-10 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center shrink-0">
+                                <span class="material-symbols-outlined text-[20px]">smart_toy</span>
+                            </div>
+                            <div class="flex-1 min-w-0">
+                                <h4
+                                    class="font-label-md text-label-md text-on-surface truncate mb-0.5 group-hover:text-primary transition-colors">
+                                    Explaining SN1 vs SN2 Reactions</h4>
+                                <p class="font-body-md text-body-md text-on-surface-variant text-sm truncate">"The key
+                                    difference lies in the number of steps. SN1 is a two-step process where..."</p>
+                            </div>
+                            <div class="shrink-0 text-right">
+                                <span class="font-code-sm text-code-sm text-on-surface-variant/70 block">2 hrs
+                                    ago</span>
+                                <span class="inline-block w-2 h-2 rounded-full bg-primary mt-1"></span>
+                            </div>
+                        </div>
+                        <!-- Chat Item 2 -->
+                        <div
+                            class="bg-surface-container/50 border border-outline-variant/20 rounded-xl p-4 flex items-center gap-5 hover:bg-surface-container-high hover:border-outline-variant/50 transition-all cursor-pointer group">
+                            <div
+                                class="w-10 h-10 rounded-full bg-surface-variant text-on-surface-variant flex items-center justify-center shrink-0">
+                                <span class="material-symbols-outlined text-[20px]">smart_toy</span>
+                            </div>
+                            <div class="flex-1 min-w-0">
+                                <h4
+                                    class="font-label-md text-label-md text-on-surface truncate mb-0.5 group-hover:text-primary transition-colors">
+                                    Reviewing Krebs Cycle Steps</h4>
+                                <p class="font-body-md text-body-md text-on-surface-variant text-sm truncate">"Let's
+                                    break down the citric acid cycle. It begins with the condensation of acetyl-CoA..."
+                                </p>
+                            </div>
+                            <div class="shrink-0 text-right">
+                                <span
+                                    class="font-code-sm text-code-sm text-on-surface-variant/70 block">Yesterday</span>
+                            </div>
+                        </div>
+                        <!-- Chat Item 3 -->
+                        <div
+                            class="bg-surface-container/50 border border-outline-variant/20 rounded-xl p-4 flex items-center gap-5 hover:bg-surface-container-high hover:border-outline-variant/50 transition-all cursor-pointer group">
+                            <div
+                                class="w-10 h-10 rounded-full bg-surface-variant text-on-surface-variant flex items-center justify-center shrink-0">
+                                <span class="material-symbols-outlined text-[20px]">smart_toy</span>
+                            </div>
+                            <div class="flex-1 min-w-0">
+                                <h4
+                                    class="font-label-md text-label-md text-on-surface truncate mb-0.5 group-hover:text-primary transition-colors">
+                                    Practice Quiz: Vector Calculus</h4>
+                                <p class="font-body-md text-body-md text-on-surface-variant text-sm truncate">"You
+                                    scored 8/10 on the practice test. Let's review the questions you missed regarding
+                                    line integrals."</p>
+                            </div>
+                            <div class="shrink-0 text-right">
+                                <span class="font-code-sm text-code-sm text-on-surface-variant/70 block">Mon, 10:45
+                                    AM</span>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+            </div>
+            <!-- Right Column -->
+            <div class="lg:col-span-4 space-y-6 mt-12 lg:mt-0">
+                <!-- Activity Overview Card -->
+                <div
+                    class="bg-surface-container-low/60 backdrop-blur-md border border-outline-variant/30 rounded-xl p-6">
+                    <h3 class="font-headline-md text-headline-md text-on-surface mb-6">Activity Overview</h3>
+                    <div class="space-y-6">
+                        <!-- Row 1 -->
+                        <div class="flex items-center justify-between pb-6 border-b border-outline-variant/20">
+                            <div class="flex items-center gap-3">
+                                <div
+                                    class="w-8 h-8 rounded-full bg-primary/10 text-primary flex items-center justify-center">
+                                    <span class="material-symbols-outlined text-[18px]">description</span>
+                                </div>
+                                <span class="font-body-md text-body-md text-on-surface">Notes Created</span>
+                            </div>
+                            <span class="font-headline-md text-headline-md text-on-surface font-bold">17</span>
+                        </div>
+                        <!-- Row 2 -->
+                        <div class="flex items-center justify-between pb-6 border-b border-outline-variant/20">
+                            <div class="flex items-center gap-3">
+                                <div
+                                    class="w-8 h-8 rounded-full bg-blue-500/10 text-blue-400 flex items-center justify-center">
+                                    <span class="material-symbols-outlined text-[18px]">style</span>
+                                </div>
+                                <span class="font-body-md text-body-md text-on-surface">Flashcards Reviewed</span>
+                            </div>
+                            <span class="font-headline-md text-headline-md text-on-surface font-bold">42</span>
+                        </div>
+                        <!-- Row 3 -->
+                        <div class="flex items-center justify-between">
+                            <div class="flex items-center gap-3">
+                                <div
+                                    class="w-8 h-8 rounded-full bg-orange-500/10 text-orange-400 flex items-center justify-center">
+                                    <span class="material-symbols-outlined text-[18px]">local_fire_department</span>
+                                </div>
+                                <span class="font-body-md text-body-md text-on-surface">Current Streak</span>
+                            </div>
+                            <div class="flex items-baseline gap-1">
+                                <span class="font-headline-md text-headline-md text-on-surface font-bold">15</span>
+                                <span class="font-label-md text-label-md text-on-surface-variant">days</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <!-- Knowledge Graph Card -->
+                <div
+                    class="bg-surface-container-low/60 backdrop-blur-md border border-outline-variant/30 rounded-xl p-8 flex flex-col items-center justify-center min-h-[280px] relative overflow-hidden group cursor-pointer hover:border-primary/50 transition-colors">
+                    <div class="absolute inset-0 bg-gradient-to-b from-transparent to-primary/5 opacity-50"></div>
+                    <div
+                        class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-32 h-32 bg-primary/20 rounded-full blur-3xl group-hover:bg-primary/30 transition-colors">
+                    </div>
+                    <div class="relative z-10 flex flex-col items-center text-center">
+                        <span
+                            class="material-symbols-outlined text-[48px] text-on-surface-variant mb-4 group-hover:text-primary transition-colors">psychology</span>
+                        <h3 class="font-label-md text-label-md text-on-surface tracking-widest uppercase mb-2">Knowledge
+                            Graph</h3>
+                        <p class="font-body-md text-body-md text-on-surface-variant text-sm">Connecting concepts...</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
 
 
-</body></html>
+</body>
+
+</html>
