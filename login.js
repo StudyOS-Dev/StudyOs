@@ -84,6 +84,7 @@ btn_login.addEventListener("click",()=>{
         alert(`Welcome, ${user.name}!`);
         login_email.value = "";
         login_password.value = "";
+        window.location.href = "dashboard.html";
     }
     
 });
