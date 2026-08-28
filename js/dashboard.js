@@ -8,9 +8,4 @@ document.addEventListener("DOMContentLoaded", () => {
     }else {
         window.location.href = "login.html";
     }
-
-    document.getElementById("logout").addEventListener("click", () => {
-        localStorage.removeItem("currentUser");
-        window.location.href = "login.html";
-    });
 });

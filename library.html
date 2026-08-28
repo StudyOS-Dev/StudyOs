@@ -215,86 +215,68 @@
 <body
     class="bg-surface text-on-surface font-body-md text-body-md antialiased min-h-screen selection:bg-primary-container selection:text-on-primary-container">
     <!-- Shared Component: SideNavBar -->
-    <nav
-        class="fixed left-0 top-0 h-full w-sidebar-width bg-surface-container/70 backdrop-blur-xl border-r border-outline-variant/30 shadow-2xl z-50group overflow-hidden hover:w-[320px] transition-[width] duration-500 ease-out">
-        <div class="flex flex-col h-full p-6 gap-8">
-            <!-- Brand -->
-            <div class="flex items-center gap-4 px-4 py-2">
-                <div
-                    class="w-10 h-10 rounded-xl bg-primary-container flex items-center justify-center shadow-[0_0_15px_rgba(46,91,255,0.3)]">
-                    <img alt="User Workspace Avatar" class="w-8 h-8 object-cover rounded-xl"
-                        data-alt="A sleek, futuristic abstract geometric 3D icon in bright electric blue, symbolizing an AI brain or neural network, set against a dark background. High contrast, studio lighting, hyper-detailed."
-                        src="https://lh3.googleusercontent.com/aida-public/AB6AXuAvta8Ysrn5zNiSiGusWubhrTrNn5rRQi45eb76iGMTRCp0GWM2AD-RE962_0JmaF-WsgcRQ_1mJOIdA8zXS0-vzfrOG58EffXDrT_JsTUqtrnpfmK3yfsl96ayU1A0KGTfks_Txjd1tmDnJh6-BsYER3wnG3um9kMDo8qbTSpissGtAVHVoJ5EBGoF9uPsCVWZxqDrt120gaASIXOKRAr9KEjEADBltRZ1aRpDWrxXVL-87_nE6IPW">
-                </div>
-                <div>
-                    <h1 class="font-headline-md text-headline-md font-bold text-primary">StudyOS</h1>
-                    <p class="font-body-md text-body-md text-on-surface-variant text-sm">AI Workspace</p>
-                </div>
+     <nav
+        class="bg-surface-container dark:bg-surface-container-high/70 backdrop-blur-xl text-primary dark:text-primary-fixed-dim font-body-md text-body-md fixed inset-y-0 left-0 w-[280px] z-50 border-r border-outline-variant/30 shadow-2xl flex flex-col h-full p-6 space-y-4 group overflow-hidden hover:w-[320px] transition-[width] duration-500 ease-out">
+        <!-- Brand / Profile Header -->
+        <div class="flex items-center gap-4 px-4 py-2">
+            <div class="w-10 h-10 rounded-xl bg-primary-container flex items-center justify-center ai-glow">
+                <img alt="User Workspace Avatar" class="w-8 h-8 object-cover rounded-xl"
+                    data-alt="A sleek, futuristic abstract geometric 3D icon in bright electric blue, symbolizing an AI brain or neural network, set against a dark background. High contrast, studio lighting, hyper-detailed."
+                    src="https://lh3.googleusercontent.com/aida-public/AB6AXuAvta8Ysrn5zNiSiGusWubhrTrNn5rRQi45eb76iGMTRCp0GWM2AD-RE962_0JmaF-WsgcRQ_1mJOIdA8zXS0-vzfrOG58EffXDrT_JsTUqtrnpfmK3yfsl96ayU1A0KGTfks_Txjd1tmDnJh6-BsYER3wnG3um9kMDo8qbTSpissGtAVHVoJ5EBGoF9uPsCVWZxqDrt120gaASIXOKRAr9KEjEADBltRZ1aRpDWrxXVL-87_nE6IPW">
             </div>
-            <!-- Main Nav -->
-            <ul class="flex flex-col gap-2 flex-grow">
-                <li class="">
-                    <a class="flex items-center gap-3 px-4 py-3 text-on-surface-variant hover:text-on-surface transition-colors hover:bg-surface-variant/50 rounded-xl font-label-md text-label-md duration-300 hover:translate-x-2"
-                        href="dashboard.html">
-                        <span class="material-symbols-outlined">dashboard</span>
-                        Dashboard
-                    </a>
-                </li>
-                <li class="">
-                    <a class="flex items-center gap-3 px-4 py-3 bg-primary-container text-on-primary-container rounded-xl transition-all duration-300 scale-[1.02] shadow-[0_0_15px_rgba(46,91,255,0.3)] font-label-md text-label-md hover:translate-x-2"
-                        href="library.html">
-                        <span class="material-symbols-outlined">folder_open</span>
-                        Library
-                    </a>
-                </li>
-                <li class="">
-                    <a class="flex items-center gap-3 px-4 py-3 text-on-surface-variant hover:text-on-surface transition-colors hover:bg-surface-variant/50 rounded-xl font-label-md text-label-md duration-150 duration-300 hover:translate-x-2"
-                        href="#">
-                        <span class="material-symbols-outlined">quiz</span>
-                        Flashcards
-                    </a>
-                </li>
-                <li class="">
-                    <a class="flex items-center gap-3 px-4 py-3 text-on-surface-variant hover:text-on-surface transition-colors hover:bg-surface-variant/50 rounded-xl font-label-md text-label-md duration-150 duration-300 hover:translate-x-2"
-                        href="#">
-                        <span class="material-symbols-outlined">assignment</span>
-                        Exam Engine
-                    </a>
-                </li>
-                <li class="">
-                    <a class="flex items-center gap-3 px-4 py-3 text-on-surface-variant hover:text-on-surface transition-colors hover:bg-surface-variant/50 rounded-xl font-label-md text-label-md duration-150 duration-300 hover:translate-x-2"
-                        href="#">
-                        <span class="material-symbols-outlined">psychology</span>
-                        Smart Notes
-                    </a>
-                </li>
-            </ul>
-            <!-- Footer Nav & CTA -->
-            <div class="flex flex-col gap-4 mt-auto">
-                <button
-                    class="w-full py-3 px-4 bg-surface-variant text-on-surface rounded-xl font-label-md text-label-md border border-outline-variant/30 hover:bg-surface-variant/80 hover:border-primary/50 transition-all shadow-[0_4px_10px_rgba(0,0,0,0.2)] flex justify-center items-center gap-2 group hover:scale-105 duration-300">
-                    <span
-                        class="material-symbols-outlined text-primary group-hover:animate-pulse">workspace_premium</span>
-                    Upgrade to Pro
-                </button>
-                <div class="h-px w-full bg-outline-variant/20 my-2"></div>
-                <ul class="flex flex-col gap-1">
-                    <li class="">
-                        <a class="flex items-center gap-3 px-4 py-2 text-on-surface-variant hover:text-on-surface transition-colors hover:bg-surface-variant/50 rounded-lg font-label-md text-label-md hover:translate-x-2"
-                            href="#">
-                            <span class="material-symbols-outlined text-[20px]">settings</span>
-                            Settings
-                        </a>
-                    </li>
-                    <li class="">
-                        <a class="flex items-center gap-3 px-4 py-2 text-on-surface-variant hover:text-on-surface transition-colors hover:bg-surface-variant/50 rounded-lg font-label-md text-label-md duration-300 hover:translate-x-2"
-                            href="#">
-                            <span class="material-symbols-outlined text-[20px]">help</span>
-                            Support
-                        </a>
-                    </li>
-                </ul>
+            <div>
+                <h1 class="font-headline-md text-headline-md font-bold text-primary">StudyOS</h1>
+                <p class="font-body-md text-body-md text-on-surface-variant text-sm">AI Workspace</p>
             </div>
+        </div>
+        <!-- Navigation Links -->
+        <div class="flex-1 space-y-2">
+            <!-- Active Item: Dashboard -->
+            <a class="bg-primary-container text-on-primary-container rounded-xl transition-all duration-300 flex items-center gap-4 px-4 py-3 scale-95 active:scale-90 relative overflow-hidden group/item transition-transform duration-200 hover:scale-105 active:scale-95"
+                href="#">
+                <span class="material-symbols-outlined filled" data-icon="dashboard">dashboard</span>
+                <span class="font-label-md text-label-md whitespace-nowrap">Dashboard</span>
+                <div class="absolute inset-0 bg-primary/10 opacity-0 group-hover/item:opacity-100 transition-opacity">
+                </div>
+            </a>
+            <a class="text-on-surface-variant hover:text-on-surface hover:bg-surface-variant/50 transition-colors flex items-center gap-4 px-4 py-3 rounded-xl scale-95 active:scale-90 transition-transform duration-200 hover:scale-105 active:scale-95"
+                href="library.html">
+                <span class="material-symbols-outlined filled" data-icon="library_books">library_books</span>
+                <span class="font-label-md text-label-md whitespace-nowrap">Library</span>
+            </a>
+            <a class="text-on-surface-variant hover:text-on-surface hover:bg-surface-variant/50 transition-colors flex items-center gap-4 px-4 py-3 rounded-xl scale-95 active:scale-90 transition-transform duration-200 hover:scale-105 active:scale-95"
+                href="#">
+                <span class="material-symbols-outlined" data-icon="style">style</span>
+                <span class="font-label-md text-label-md whitespace-nowrap">Flashcards</span>
+            </a>
+            <a class="text-on-surface-variant hover:text-on-surface hover:bg-surface-variant/50 transition-colors flex items-center gap-4 px-4 py-3 rounded-xl scale-95 active:scale-90 transition-transform duration-200 hover:scale-105 active:scale-95"
+                href="#">
+                <span class="material-symbols-outlined" data-icon="psychology">psychology</span>
+                <span class="font-label-md text-label-md whitespace-nowrap">Exam Engine</span>
+            </a><a
+                class="text-on-surface-variant hover:text-on-surface hover:bg-surface-variant/50 transition-colors flex items-center gap-4 px-4 py-3 rounded-xl scale-95 active:scale-90 transition-transform duration-200 hover:scale-105 active:scale-95"
+                href="#">
+                <span class="material-symbols-outlined" data-icon="description">description</span>
+                <span class="font-label-md text-label-md whitespace-nowrap">Smart Notes</span>
+            </a>
+        </div>
+        <!-- Bottom Actions -->
+        <div class="mt-auto space-y-2 pt-4 border-t border-outline-variant/30">
+            <button
+                class="w-full bg-surface-variant/40 hover:bg-surface-variant text-on-surface border border-outline-variant/50 rounded-xl px-4 py-3 flex items-center justify-center gap-2 transition-colors scale-95 active:scale-90">
+                <span class="material-symbols-outlined text-[18px]">add</span>
+                <span class="font-label-md text-label-md whitespace-nowrap">New Study Session</span>
+            </button>
+            <a class="text-on-surface-variant hover:text-on-surface hover:bg-surface-variant/50 transition-colors flex items-center gap-4 px-4 py-3 rounded-xl scale-95 active:scale-90 transition-transform duration-200 hover:scale-105 active:scale-95"
+                href="#">
+                <span class="material-symbols-outlined" data-icon="settings">settings</span>
+                <span class="font-label-md text-label-md whitespace-nowrap">Settings</span>
+            </a>
+            <a class="text-on-surface-variant hover:text-error hover:bg-error-container/10 transition-colors flex items-center gap-4 px-4 py-3 rounded-xl scale-95 active:scale-90 transition-transform duration-200 hover:scale-105 active:scale-95"
+                href="#" id="logout">
+                <span class="material-symbols-outlined" data-icon="logout">logout</span>
+                <span class="font-label-md text-label-md whitespace-nowrap" >Logout</span>
+            </a>
         </div>
     </nav>
     <!-- Shared Component: TopNavBar -->
@@ -475,9 +457,9 @@
                     </button>
                 </div>
             </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6" id="folders-grid">
                 <div
-                    class="bg-surface-container-low/50 rounded-2xl p-6 border-2 border-dashed border-outline-variant/40 flex flex-col items-center justify-center min-h-[180px] cursor-pointer group transition-all duration-300 hover:border-primary/50 hover:bg-surface-container-high/80 hover:shadow-[0_0_20px_rgba(46,91,255,0.1)] relative overflow-hidden">
+                    id="add-folder-card" class="bg-surface-container-low/50 rounded-2xl p-6 border-2 border-dashed border-outline-variant/40 flex flex-col items-center justify-center min-h-[180px] cursor-pointer group transition-all duration-300 hover:border-primary/50 hover:bg-surface-container-high/80 hover:shadow-[0_0_20px_rgba(46,91,255,0.1)] relative overflow-hidden">
                     <div
                         class="absolute inset-0 bg-gradient-to-br from-primary/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none">
                     </div>
@@ -489,132 +471,11 @@
                         class="font-label-md text-label-md text-on-surface-variant group-hover:text-primary transition-colors relative z-10">Add
                         New Folder</span>
                 </div>
-                <!-- Folder 1 -->
-                <div
-                    class="bg-surface-container-high/80 rounded-2xl p-6 border border-outline-variant/40 flex flex-col justify-between min-h-[180px] cursor-pointer group transition-all duration-300 hover:-translate-y-1.5 hover:scale-[1.02] hover:shadow-[0_15px_40px_rgba(46,91,255,0.15)] hover:border-primary/50 relative overflow-hidden">
-                    <!-- Glow effect on hover -->
-                    <div
-                        class="absolute inset-0 bg-gradient-to-br from-primary/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none">
-                    </div>
-                    <div class="flex justify-between items-start mb-4 relative z-10">
-                        <div
-                            class="w-14 h-14 rounded-xl bg-[#1a2333] border border-outline-variant/30 flex items-center justify-center group-hover:bg-primary-container/20 group-hover:border-primary/30 transition-colors shadow-inner">
-                            <span class="material-symbols-outlined text-primary text-[28px]">science</span>
-                        </div>
-                        <button
-                            class="text-on-surface-variant hover:text-on-surface p-1 rounded-md hover:bg-surface-variant/50 transition-colors">
-                            <span class="material-symbols-outlined text-[20px]">more_horiz</span>
-                        </button>
-                    </div>
-                    <div class="relative z-10 mt-auto">
-                        <h4
-                            class="font-headline-md text-headline-md text-on-surface mb-1 group-hover:text-primary-fixed transition-colors">
-                            Organic Chemistry</h4>
-                        <div class="flex justify-between items-center mt-3">
-                            <span
-                                class="px-2.5 py-1 bg-surface-variant/70 text-on-surface-variant rounded font-code-sm text-code-sm border border-outline-variant/20">42
-                                Items</span>
-                            <span class="font-code-sm text-code-sm text-on-surface-variant/70 text-[11px]">Mod: 2h
-                                ago</span>
-                        </div>
-                    </div>
-                </div>
-                <!-- Folder 2 -->
-                <div
-                    class="bg-surface-container-high/80 rounded-2xl p-6 border border-outline-variant/40 flex flex-col justify-between min-h-[180px] cursor-pointer group transition-all duration-300 hover:-translate-y-1.5 hover:scale-[1.02] hover:shadow-[0_15px_40px_rgba(46,91,255,0.15)] hover:border-primary/50 relative overflow-hidden">
-                    <div
-                        class="absolute inset-0 bg-gradient-to-br from-primary/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none">
-                    </div>
-                    <div class="flex justify-between items-start mb-4 relative z-10">
-                        <div
-                            class="w-14 h-14 rounded-xl bg-[#1a2333] border border-outline-variant/30 flex items-center justify-center group-hover:bg-primary-container/20 group-hover:border-primary/30 transition-colors shadow-inner">
-                            <span class="material-symbols-outlined text-secondary text-[28px]">calculate</span>
-                        </div>
-                        <button
-                            class="text-on-surface-variant hover:text-on-surface p-1 rounded-md hover:bg-surface-variant/50 transition-colors">
-                            <span class="material-symbols-outlined text-[20px]">more_horiz</span>
-                        </button>
-                    </div>
-                    <div class="relative z-10 mt-auto">
-                        <h4
-                            class="font-headline-md text-headline-md text-on-surface mb-1 group-hover:text-primary-fixed transition-colors">
-                            Calculus III</h4>
-                        <div class="flex justify-between items-center mt-3">
-                            <span
-                                class="px-2.5 py-1 bg-surface-variant/70 text-on-surface-variant rounded font-code-sm text-code-sm border border-outline-variant/20">18
-                                Items</span>
-                            <span class="font-code-sm text-code-sm text-on-surface-variant/70 text-[11px]">Mod: 1d
-                                ago</span>
-                        </div>
-                    </div>
-                </div>
-                <!-- Folder 3 -->
-                <div
-                    class="bg-surface-container-high/80 rounded-2xl p-6 border border-outline-variant/40 flex flex-col justify-between min-h-[180px] cursor-pointer group transition-all duration-300 hover:-translate-y-1.5 hover:scale-[1.02] hover:shadow-[0_15px_40px_rgba(46,91,255,0.15)] hover:border-primary/50 relative overflow-hidden">
-                    <div
-                        class="absolute inset-0 bg-gradient-to-br from-primary/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none">
-                    </div>
-                    <div class="flex justify-between items-start mb-4 relative z-10">
-                        <div
-                            class="w-14 h-14 rounded-xl bg-[#1a2333] border border-outline-variant/30 flex items-center justify-center group-hover:bg-primary-container/20 group-hover:border-primary/30 transition-colors shadow-inner">
-                            <span class="material-symbols-outlined text-tertiary-fixed-dim text-[28px]">book</span>
-                        </div>
-                        <button
-                            class="text-on-surface-variant hover:text-on-surface p-1 rounded-md hover:bg-surface-variant/50 transition-colors">
-                            <span class="material-symbols-outlined text-[20px]">more_horiz</span>
-                        </button>
-                    </div>
-                    <div class="relative z-10 mt-auto">
-                        <h4
-                            class="font-headline-md text-headline-md text-on-surface mb-1 group-hover:text-primary-fixed transition-colors">
-                            Modern Literature</h4>
-                        <div class="flex justify-between items-center mt-3">
-                            <span
-                                class="px-2.5 py-1 bg-surface-variant/70 text-on-surface-variant rounded font-code-sm text-code-sm border border-outline-variant/20">24
-                                Items</span>
-                            <span class="font-code-sm text-code-sm text-on-surface-variant/70 text-[11px]">Mod: 3d
-                                ago</span>
-                        </div>
-                    </div>
-                </div>
-                <!-- Folder 4 -->
-                <div
-                    class="bg-surface-container-high/80 rounded-2xl p-6 border border-outline-variant/40 flex flex-col justify-between min-h-[180px] cursor-pointer group transition-all duration-300 hover:-translate-y-1.5 hover:scale-[1.02] hover:shadow-[0_15px_40px_rgba(46,91,255,0.15)] hover:border-primary/50 relative overflow-hidden">
-                    <div
-                        class="absolute inset-0 bg-gradient-to-br from-primary/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none">
-                    </div>
-                    <div class="flex justify-between items-start mb-4 relative z-10">
-                        <div
-                            class="w-14 h-14 rounded-xl bg-[#1a2333] border border-outline-variant/30 flex items-center justify-center group-hover:bg-primary-container/20 group-hover:border-primary/30 transition-colors shadow-inner">
-                            <span class="material-symbols-outlined text-inverse-primary text-[28px]">trending_up</span>
-                        </div>
-                        <button
-                            class="text-on-surface-variant hover:text-on-surface p-1 rounded-md hover:bg-surface-variant/50 transition-colors">
-                            <span class="material-symbols-outlined text-[20px]">more_horiz</span>
-                        </button>
-                    </div>
-                    <div class="relative z-10 mt-auto">
-                        <h4
-                            class="font-headline-md text-headline-md text-on-surface mb-1 group-hover:text-primary-fixed transition-colors">
-                            Macroeconomics</h4>
-                        <div class="flex justify-between items-center mt-3">
-                            <span
-                                class="px-2.5 py-1 bg-surface-variant/70 text-on-surface-variant rounded font-code-sm text-code-sm border border-outline-variant/20">31
-                                Items</span>
-                            <span class="font-code-sm text-code-sm text-on-surface-variant/70 text-[11px]">Mod: 1w
-                                ago</span>
-                        </div>
-                    </div>
-                </div>
             </div>
         </section>
     </main>
-
-
-
-
-
-
+    <script src="js/auth.js"></script>
+    <script src="js/library.js"></script>
 </body>
 
 </html>
