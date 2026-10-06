@@ -81,7 +81,7 @@ btn_login.addEventListener("click",()=>{
             username: user.username,
             email: user.email
         }));
-        alert(`Welcome, ${user.name}!`);
+        // alert(`Welcome, ${user.name}!`);
         login_email.value = "";
         login_password.value = "";
         window.location.href = "dashboard.html";
