@@ -232,20 +232,20 @@
         <!-- Navigation Links -->
         <div class="flex-1 space-y-2">
             <!-- Active Item: Dashboard -->
-            <a class="bg-primary-container text-on-primary-container rounded-xl transition-all duration-300 flex items-center gap-4 px-4 py-3 scale-95 active:scale-90 relative overflow-hidden group/item transition-transform duration-200 hover:scale-105 active:scale-95"
-                href="#">
+            <a class="text-on-surface-variant hover:text-on-surface hover:bg-surface-variant/50 transition-colors flex items-center gap-4 px-4 py-3 rounded-xl scale-95 active:scale-90 transition-transform duration-200 hover:scale-105 active:scale-95"
+                href="dashboard.html">
                 <span class="material-symbols-outlined filled" data-icon="dashboard">dashboard</span>
                 <span class="font-label-md text-label-md whitespace-nowrap">Dashboard</span>
                 <div class="absolute inset-0 bg-primary/10 opacity-0 group-hover/item:opacity-100 transition-opacity">
                 </div>
             </a>
-            <a class="text-on-surface-variant hover:text-on-surface hover:bg-surface-variant/50 transition-colors flex items-center gap-4 px-4 py-3 rounded-xl scale-95 active:scale-90 transition-transform duration-200 hover:scale-105 active:scale-95"
+            <a class="bg-primary-container text-on-primary-container rounded-xl transition-all duration-300 flex items-center gap-4 px-4 py-3 scale-95 active:scale-90 relative overflow-hidden group/item transition-transform duration-200 hover:scale-105 active:scale-95"
                 href="library.html">
                 <span class="material-symbols-outlined filled" data-icon="library_books">library_books</span>
                 <span class="font-label-md text-label-md whitespace-nowrap">Library</span>
             </a>
             <a class="text-on-surface-variant hover:text-on-surface hover:bg-surface-variant/50 transition-colors flex items-center gap-4 px-4 py-3 rounded-xl scale-95 active:scale-90 transition-transform duration-200 hover:scale-105 active:scale-95"
-                href="#">
+                href="flashcards.html">
                 <span class="material-symbols-outlined" data-icon="style">style</span>
                 <span class="font-label-md text-label-md whitespace-nowrap">Flashcards</span>
             </a>
@@ -282,20 +282,8 @@
     <!-- Shared Component: TopNavBar -->
     <header
         class="fixed top-0 right-0 left-sidebar-width z-40 bg-surface/50 backdrop-blur-md border-b border-outline-variant/20">
-        <div class="flex justify-between items-center h-16 px-margin-desktop w-full">
+        <div class="flex justify-end items-center h-16 px-margin-desktop w-full">
             <!-- Search Bar (on_left as per JSON layout instruction) -->
-            <div class="flex-1 max-w-md">
-                <div
-                    class="relative flex items-center w-full focus-within:ring-2 focus-within:ring-primary/50 transition-all rounded-lg overflow-hidden border border-outline-variant/30 bg-surface-container-low/50">
-                    <span class="material-symbols-outlined text-on-surface-variant absolute left-3">search</span>
-                    <input
-                        class="w-full bg-transparent border-none py-2 pl-10 pr-4 text-on-surface font-body-md text-body-md placeholder-on-surface-variant/70 focus:outline-none focus:ring-0"
-                        placeholder="Search commands, notes, or AI actions..." type="text">
-                    <div
-                        class="absolute right-2 px-1.5 py-0.5 bg-surface-variant rounded text-on-surface-variant font-code-sm text-code-sm text-[10px] border border-outline-variant/50">
-                        ⌘K</div>
-                </div>
-            </div>
             <!-- Trailing Actions -->
             <div class="flex items-center gap-4">
                 <button
@@ -338,7 +326,7 @@
                         <span class="material-symbols-outlined text-primary ml-3 mr-2">travel_explore</span>
                         <input
                             class="w-full bg-transparent border-none py-2 text-on-surface font-body-md text-body-md placeholder-on-surface-variant/50 focus:outline-none focus:ring-0"
-                            placeholder="Find specific subjects or documents..." type="text">
+                            placeholder="Find specific subjects or documents..." type="text" id="folder-search">
                     </div>
                 </div>
                 <!-- Filter Chips -->
