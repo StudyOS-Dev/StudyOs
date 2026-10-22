@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html class="dark" lang="en">
 
 <head>
@@ -260,6 +260,7 @@
                 </div>
                 <div class="flex items-center gap-1.5">
                     <span id="module-count-badge" class="px-2 py-0.5 rounded-full text-[11px] font-code-sm bg-surface-variant text-on-surface-variant border border-outline-variant/30">4 Items</span>
+                    <a id="smart-notes-folder-link" href="notes.html" title="Open Smart Notes Editor" class="p-1 text-on-surface-variant hover:text-primary hover:bg-surface-variant/50 rounded-md transition-colors inline-flex items-center"><span class="material-symbols-outlined text-[18px]">edit_note</span></a>
                     <button title="Add Material" class="p-1 text-on-surface-variant hover:text-primary hover:bg-surface-variant/50 rounded-md transition-colors">
                         <span class="material-symbols-outlined text-[18px]">add</span>
                     </button>
@@ -539,6 +540,8 @@
                     const folderName = currentFolder.name;
                     document.getElementById('folder-breadcrumb').textContent = folderName;
                     document.title = `StudyOS - ${folderName} Workspace`;
+                    const notesLink = document.getElementById('smart-notes-folder-link');
+                    if (notesLink) notesLink.href = 'notes.html?folderId=' + folderId;
                 }
             }
 
