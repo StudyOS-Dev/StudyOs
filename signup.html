@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html class="dark" lang="en">
+
+<head>
+    <meta charset="utf-8" />
+    <meta content="width=device-width, initial-scale=1.0" name="viewport" />
+    <title>Create Account — StudyOS</title>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+    <!-- Material Symbols -->
+    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet" />
+    <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+    <script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    colors: {
+                        "primary": "#b8c3ff",
+                        "primary-container": "#2e5bff",
+                        "on-primary-container": "#efefff",
+                        "primary-fixed": "#dde1ff",
+                        "background": "#0b1326",
+                        "surface-container-high": "#222a3d",
+                        "on-surface": "#dae2fd",
+                        "on-surface-variant": "#c4c5d9",
+                        "outline": "#8e90a2",
+                        "outline-variant": "#434656",
+                        "error": "#ffb4ab",
+                    }
+                },
+            },
+        }
+    </script>
+    <style>
+        *, *::before, *::after { box-sizing: border-box; }
+
+        body {
+            background-color: #0b1326;
+            color: #dae2fd;
+            font-family: 'Inter', sans-serif;
+            margin: 0;
+            min-height: 100vh;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        .material-symbols-outlined {
+            font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+            vertical-align: middle;
+        }
+
+        /* Layout */
+        .auth-layout { display: flex; min-height: 100vh; }
+
+        .auth-left {
+            flex: 1;
+            position: relative;
+            background:
+                linear-gradient(135deg, rgba(11,19,38,0.85) 0%, rgba(11,19,38,0.4) 100%),
+                url('https://images.unsplash.com/photo-1481627834876-b7833e8f5570?w=1200&q=80&auto=format&fit=crop') center/cover no-repeat;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            padding: 48px;
+            overflow: hidden;
+        }
+        @media (max-width: 768px) { .auth-left { display: none; } }
+
+        .auth-right {
+            width: 100%;
+            max-width: 520px;
+            flex-shrink: 0;
+            background: #0d1630;
+            border-left: 1px solid rgba(67, 70, 86, 0.3);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            padding: 40px;
+            overflow-y: auto;
+        }
+        @media (max-width: 768px) {
+            .auth-right { max-width: 100%; border-left: none; padding: 32px 24px; }
+        }
+
+        /* Form controls */
+        .form-input {
+            width: 100%;
+            background: rgba(34, 42, 61, 0.7);
+            border: 1px solid rgba(67, 70, 86, 0.5);
+            border-radius: 10px;
+            padding: 12px 16px;
+            font-family: 'Inter', sans-serif;
+            font-size: 15px;
+            color: #0d0d10;
+            outline: none;
+            transition: border-color 0.25s ease, box-shadow 0.25s ease;
+        }
+        .form-input::placeholder { color: #8e90a2; }
+        .form-input:focus {
+            border-color: rgba(46, 91, 255, 0.7);
+            box-shadow: 0 0 0 3px rgba(46, 91, 255, 0.15);
+        }
+        .form-input.invalid {
+            border-color: rgba(255, 180, 171, 0.6);
+            box-shadow: 0 0 0 3px rgba(255, 180, 171, 0.1);
+        }
+
+        .pw-wrapper { position: relative; }
+        .pw-toggle {
+            position: absolute;
+            right: 14px; top: 50%;
+            transform: translateY(-50%);
+            background: none; border: none;
+            cursor: pointer; color: #8e90a2;
+            padding: 4px; transition: color 0.2s;
+            display: flex; align-items: center;
+        }
+        .pw-toggle:hover { color: #c4c5d9; }
+
+        .btn-primary {
+            width: 100%;
+            background: #2e5bff;
+            color: #efefff;
+            font-family: 'Inter', sans-serif;
+            font-size: 15px; font-weight: 600;
+            padding: 14px; border-radius: 10px; border: none;
+            cursor: pointer;
+            transition: background 0.25s, box-shadow 0.25s, transform 0.2s;
+            display: flex; align-items: center; justify-content: center; gap: 8px;
+            letter-spacing: 0.03em;
+        }
+        .btn-primary:hover { background:#3d6bff; box-shadow:0 0 25px rgba(46,91,255,0.4); transform:translateY(-1px); }
+        .btn-primary:active { transform:scale(0.99); }
+
+        .error-msg {
+            font-size: 13px; color: #ffb4ab;
+            background: rgba(147, 0, 10, 0.12);
+            border: 1px solid rgba(255, 180, 171, 0.2);
+            border-radius: 8px; padding: 10px 14px; display: none;
+        }
+
+        .form-label {
+            font-size: 13px; font-weight: 600;
+            color: #c4c5d9; display: block;
+            margin-bottom: 7px; letter-spacing: 0.02em;
+        }
+
+        /* Password strength */
+        .pw-strength {
+            display: flex; gap: 4px; margin-top: 8px;
+        }
+        .pw-strength-bar {
+            height: 3px; flex: 1; border-radius: 2px;
+            background: rgba(67, 70, 86, 0.5);
+            transition: background 0.3s ease;
+        }
+        .pw-strength-bar.weak { background: #ffb4ab; }
+        .pw-strength-bar.medium { background: #febc2e; }
+        .pw-strength-bar.strong { background: #34d399; }
+
+        .ambient-blob {
+            position: absolute; border-radius: 50%;
+            filter: blur(80px); pointer-events: none; opacity: 0.25;
+        }
+
+        @media (prefers-reduced-motion: no-preference) {
+            .fade-up { opacity:0; transform:translateY(20px); transition:opacity 0.7s cubic-bezier(0.16,1,0.3,1),transform 0.7s cubic-bezier(0.16,1,0.3,1); }
+            .fade-up.go { opacity:1; transform:translateY(0); }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .fade-up { opacity:1!important; transform:none!important; transition:none!important; }
+        }
+        .d1{transition-delay:60ms!important} .d2{transition-delay:120ms!important}
+        .d3{transition-delay:180ms!important} .d4{transition-delay:240ms!important}
+        .d5{transition-delay:300ms!important} .d6{transition-delay:360ms!important}
+        .d7{transition-delay:420ms!important} .d8{transition-delay:480ms!important}
+    </style>
+</head>
+
+<body>
+    <div class="auth-layout">
+        <!-- ===== LEFT PANEL ===== -->
+        <div class="auth-left">
+            <div class="ambient-blob" style="width:400px;height:400px;background:#2e5bff;bottom:-10%;left:-10%;"></div>
+
+            <!-- Logo -->
+            <a href="index.html" style="display:flex;align-items:center;gap:8px;text-decoration:none;">
+                <div style="width:32px;height:32px;border-radius:8px;background:#2e5bff;display:flex;align-items:center;justify-content:center;">
+                    <span class="material-symbols-outlined" style="font-size:16px;color:#efefff;font-variation-settings:'FILL' 1">school</span>
+                </div>
+                <span style="font-family:'Plus Jakarta Sans',sans-serif;font-size:18px;font-weight:700;color:#b8c3ff;">StudyOS</span>
+            </a>
+
+            <!-- Value prop text -->
+            <div>
+                <h2 style="font-family:'Plus Jakarta Sans',sans-serif;font-size:28px;font-weight:800;color:#dae2fd;margin:0 0 16px;line-height:1.3;letter-spacing:-0.02em;">
+                    Start your organized<br>learning journey today.
+                </h2>
+                <p style="font-family:'Inter',sans-serif;font-size:15px;line-height:1.7;color:#8e90a2;margin:0 0 32px;max-width:320px;">
+                    Create your free account and bring all your study material into one focused space.
+                </p>
+                <div style="display:flex;flex-direction:column;gap:12px;">
+                    <div style="display:flex;align-items:center;gap:10px;">
+                        <span class="material-symbols-outlined" style="font-size:18px;color:#b8c3ff;font-variation-settings:'FILL' 1">check_circle</span>
+                        <span style="font-family:'Inter',sans-serif;font-size:14px;color:#c4c5d9;">Free to use, no credit card required</span>
+                    </div>
+                    <div style="display:flex;align-items:center;gap:10px;">
+                        <span class="material-symbols-outlined" style="font-size:18px;color:#b8c3ff;font-variation-settings:'FILL' 1">check_circle</span>
+                        <span style="font-family:'Inter',sans-serif;font-size:14px;color:#c4c5d9;">Notes, flashcards, and quizzes included</span>
+                    </div>
+                    <div style="display:flex;align-items:center;gap:10px;">
+                        <span class="material-symbols-outlined" style="font-size:18px;color:#b8c3ff;font-variation-settings:'FILL' 1">check_circle</span>
+                        <span style="font-family:'Inter',sans-serif;font-size:14px;color:#c4c5d9;">Progress tracking built in</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ===== RIGHT PANEL (FORM) ===== -->
+        <div class="auth-right">
+            <!-- Back link -->
+            <a href="index.html" class="fade-up" style="display:inline-flex;align-items:center;gap:6px;font-family:'Inter',sans-serif;font-size:13px;color:#8e90a2;text-decoration:none;margin-bottom:32px;transition:color 0.2s;" onmouseover="this.style.color='#c4c5d9'" onmouseout="this.style.color='#8e90a2'">
+                <span class="material-symbols-outlined" style="font-size:16px;">arrow_back</span>
+                Back to homepage
+            </a>
+
+            <!-- Form header -->
+            <div class="fade-up d1" style="margin-bottom:28px;">
+                <h1 style="font-family:'Plus Jakarta Sans',sans-serif;font-size:26px;font-weight:800;color:#dae2fd;margin:0 0 8px;letter-spacing:-0.02em;">Create your account</h1>
+                <p style="font-family:'Inter',sans-serif;font-size:15px;color:#8e90a2;margin:0;">Join StudyOS and start studying smarter.</p>
+            </div>
+
+            <!-- Form -->
+            <form id="form-signup" novalidate>
+                <!-- Full Name -->
+                <div class="fade-up d2" style="margin-bottom:16px;">
+                    <label class="form-label" for="signup-name">Full Name</label>
+                    <input class="form-input" id="signup-name" type="text" placeholder="Ada Lovelace" autocomplete="name" />
+                </div>
+
+                <!-- Email -->
+                <div class="fade-up d3" style="margin-bottom:16px;">
+                    <label class="form-label" for="signup-email">Email Address</label>
+                    <input class="form-input" id="signup-email" type="email" placeholder="ada@example.com" autocomplete="email" />
+                </div>
+
+                <!-- Username -->
+                <div class="fade-up d4" style="margin-bottom:16px;">
+                    <label class="form-label" for="signup-username">Username</label>
+                    <input class="form-input" id="signup-username" type="text" placeholder="ada_lovelace" autocomplete="username" />
+                    <p style="font-family:'Inter',sans-serif;font-size:12px;color:#8e90a2;margin:6px 0 0;">3–20 characters. Letters, numbers, and underscores only.</p>
+                </div>
+
+                <!-- Password -->
+                <div class="fade-up d5" style="margin-bottom:16px;">
+                    <label class="form-label" for="signup-password">Password</label>
+                    <div class="pw-wrapper">
+                        <input class="form-input" id="signup-password" type="password" placeholder="••••••••" autocomplete="new-password" style="padding-right:48px;" oninput="updateStrength(this.value)" />
+                        <button type="button" class="pw-toggle" onclick="togglePw('signup-password', this)" aria-label="Toggle password visibility">
+                            <span class="material-symbols-outlined" style="font-size:20px;">visibility</span>
+                        </button>
+                    </div>
+                    <!-- Strength bars -->
+                    <div class="pw-strength" aria-hidden="true">
+                        <div class="pw-strength-bar" id="sb1"></div>
+                        <div class="pw-strength-bar" id="sb2"></div>
+                        <div class="pw-strength-bar" id="sb3"></div>
+                        <div class="pw-strength-bar" id="sb4"></div>
+                    </div>
+                    <p style="font-family:'Inter',sans-serif;font-size:12px;color:#8e90a2;margin:6px 0 0;">Min. 8 chars with uppercase, lowercase, number, and special character.</p>
+                </div>
+
+                <!-- Confirm Password -->
+                <div class="fade-up d6" style="margin-bottom:16px;">
+                    <label class="form-label" for="signup-confirm">Confirm Password</label>
+                    <div class="pw-wrapper">
+                        <input class="form-input" id="signup-confirm" type="password" placeholder="••••••••" autocomplete="new-password" style="padding-right:48px;" />
+                        <button type="button" class="pw-toggle" onclick="togglePw('signup-confirm', this)" aria-label="Toggle password visibility">
+                            <span class="material-symbols-outlined" style="font-size:20px;">visibility</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Error -->
+                <div class="fade-up d7" style="margin-bottom:16px;">
+                    <p id="signup-error" class="error-msg"></p>
+                </div>
+
+                <!-- Submit -->
+                <div class="fade-up d7">
+                    <button type="button" id="btn-signup" class="btn-primary">
+                        Create Account
+                        <span class="material-symbols-outlined" style="font-size:18px;">bolt</span>
+                    </button>
+                </div>
+            </form>
+
+            <!-- Divider -->
+            <div class="fade-up d8" style="display:flex;align-items:center;gap:14px;margin:24px 0;">
+                <div style="flex:1;height:1px;background:rgba(67,70,86,0.5);"></div>
+                <span style="font-family:'Inter',sans-serif;font-size:12px;color:#8e90a2;flex-shrink:0;">Already have an account?</span>
+                <div style="flex:1;height:1px;background:rgba(67,70,86,0.5);"></div>
+            </div>
+
+            <!-- Login link -->
+            <div class="fade-up d8" style="text-align:center;">
+                <a href="login.html" style="font-family:'Inter',sans-serif;font-size:14px;color:#b8c3ff;text-decoration:none;font-weight:600;transition:color 0.2s;" onmouseover="this.style.color='#dde1ff'" onmouseout="this.style.color='#b8c3ff'">
+                    Log in instead →
+                </a>
+            </div>
+
+            <!-- Disclaimer -->
+            <p style="font-family:'Inter',sans-serif;font-size:12px;color:#8e90a2;text-align:center;margin-top:28px;line-height:1.6;">
+                Authentication is currently handled locally via localStorage. Backend integration coming soon.
+            </p>
+        </div>
+    </div>
+
+    <script>
+        // ===== ENTRANCE ANIMATION =====
+        window.addEventListener('DOMContentLoaded', () => {
+            const els = document.querySelectorAll('.fade-up');
+            setTimeout(() => els.forEach(el => el.classList.add('go')), 60);
+        });
+
+        // ===== PASSWORD TOGGLE =====
+        function togglePw(inputId, btn) {
+            const input = document.getElementById(inputId);
+            const icon = btn.querySelector('.material-symbols-outlined');
+            if (input.type === 'password') {
+                input.type = 'text';
+                icon.textContent = 'visibility_off';
+                btn.setAttribute('aria-label', 'Hide password');
+            } else {
+                input.type = 'password';
+                icon.textContent = 'visibility';
+                btn.setAttribute('aria-label', 'Show password');
+            }
+        }
+
+        // ===== PASSWORD STRENGTH =====
+        const passwordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,}$/;
+
+        function updateStrength(val) {
+            const bars = [document.getElementById('sb1'), document.getElementById('sb2'), document.getElementById('sb3'), document.getElementById('sb4')];
+            bars.forEach(b => b.className = 'pw-strength-bar');
+
+            if (!val) return;
+
+            let score = 0;
+            if (val.length >= 8) score++;
+            if (/[A-Z]/.test(val) && /[a-z]/.test(val)) score++;
+            if (/\d/.test(val)) score++;
+            if (/[@$!%*?&]/.test(val)) score++;
+
+            const cls = score <= 1 ? 'weak' : score <= 2 ? 'medium' : 'strong';
+            for (let i = 0; i < score; i++) bars[i].classList.add(cls);
+        }
+
+        // ===== AUTH LOGIC =====
+        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+        const usernameRegex = /^[a-zA-Z0-9_]{3,20}$/;
+        const users = JSON.parse(localStorage.getItem('users')) || {};
+
+        const errorEl = document.getElementById('signup-error');
+        function showError(msg) { errorEl.textContent = msg; errorEl.style.display = 'block'; }
+        function clearError() { errorEl.style.display = 'none'; }
+
+        document.getElementById('btn-signup').addEventListener('click', () => {
+            clearError();
+
+            const name = document.getElementById('signup-name').value.trim();
+            const email = document.getElementById('signup-email').value.trim().toLowerCase();
+            const username = document.getElementById('signup-username').value.trim().toLowerCase();
+            const password = document.getElementById('signup-password').value;
+            const confirm = document.getElementById('signup-confirm').value;
+
+            if (!name || !email || !username || !password || !confirm) {
+                return showError('All fields are required.');
+            }
+            if (!emailRegex.test(email)) {
+                return showError('Please enter a valid email address.');
+            }
+            if (!usernameRegex.test(username)) {
+                return showError('Username must be 3–20 characters using only letters, numbers, or underscores.');
+            }
+            if (users[email] || Object.values(users).some(u => u.username === username)) {
+                return showError('An account with this email or username already exists.');
+            }
+            if (!passwordRegex.test(password)) {
+                return showError('Password must be at least 8 characters with uppercase, lowercase, a number, and a special character (@$!%*?&).');
+            }
+            if (password !== confirm) {
+                return showError('Passwords do not match.');
+            }
+
+            // Save user
+            users[email] = { name, username, email, password };
+            localStorage.setItem('users', JSON.stringify(users));
+
+            // Auto-login
+            localStorage.setItem('currentUser', JSON.stringify({ name, username, email }));
+
+            // Redirect to dashboard
+            window.location.href = 'dashboard.html';
+        });
+
+        // Submit on Enter
+        document.getElementById('form-signup').addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') document.getElementById('btn-signup').click();
+        });
+
+        // Redirect if already logged in
+        if (JSON.parse(localStorage.getItem('currentUser'))) {
+            window.location.href = 'dashboard.html';
+        }
+    </script>
+</body>
+
+</html>
