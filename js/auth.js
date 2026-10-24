@@ -1,11 +1,21 @@
 document.addEventListener("DOMContentLoaded", () => {
-    const currentUser = JSON.parse(localStorage.getItem("currentUser"));
-    if (!currentUser) {
-        window.location.href = "login.html";
+    let currentUser = null;
+    try {
+        currentUser = JSON.parse(localStorage.getItem("currentUser"));
+    } catch (e) {
+        console.error("StudyOS: Invalid session data", e);
     }
 
-    document.getElementById("logout").addEventListener("click", () => {
-        localStorage.removeItem("currentUser");
+    if (!currentUser) {
         window.location.href = "login.html";
-    });
+        return;
+    }
+
+    const logoutBtn = document.getElementById("logout");
+    if (logoutBtn) {
+        logoutBtn.addEventListener("click", () => {
+            localStorage.removeItem("currentUser");
+            window.location.href = "login.html";
+        });
+    }
 });
