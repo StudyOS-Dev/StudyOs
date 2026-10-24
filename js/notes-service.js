@@ -1,23 +1,24 @@
 /**
- * StudyOS - Smart Notes Data Service
+ * StudyOS - Smart Notes Data Service (Asynchronous Architecture)
  * 
- * This service centralizes all data operations for notes and folders.
- * It is decoupled from the UI/DOM so that when migrating to React.js and
- * a Node.js / Express / MongoDB backend, you only need to replace the LocalStorage
- * calls in this file with fetch() / axios calls to your REST API endpoints:
+ * Centralizes all data operations for notes and folders using Promise-based methods.
+ * UI controllers await these service methods, ensuring the frontend architecture is
+ * ready for a seamless drop-in transition to a Node.js / Express / MongoDB REST API:
  * 
  *   GET    /api/notes            -> getAllNotes()
+ *   GET    /api/notes?folder=id  -> getNotesByFolder(folderId)
  *   GET    /api/notes/:id        -> getNoteById(id)
  *   POST   /api/notes            -> createNote(data)
  *   PUT    /api/notes/:id        -> updateNote(id, data)
  *   DELETE /api/notes/:id        -> deleteNote(id)
+ *   POST   /api/notes/:id/dup    -> duplicateNote(id)
  *   POST   /api/notes/:id/convert-> convertNoteToFolder(id, folderName)
  */
 
 (function (window) {
     'use strict';
 
-    // Current logged in user helper
+    // Current logged-in user helper
     function getCurrentUser() {
         try {
             return JSON.parse(localStorage.getItem('currentUser'));
@@ -39,11 +40,18 @@
     /**
      * Basic HTML sanitizer to strip dangerous script tags, onerror handlers,
      * javascript: URLs, and iframes before persisting or rendering.
-     * In the future Node/Express backend, use libraries like 'sanitize-html' or 'DOMPurify'.
+     * Synchronous utility function for zero UI overhead.
      */
     function sanitizeHTML(dirtyHtml) {
         if (!dirtyHtml || typeof dirtyHtml !== 'string') return '';
         
+        // Defensive check for headless / test environments
+        if (typeof document === 'undefined') {
+            return dirtyHtml
+                .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')
+                .replace(/\bon\w+\s*=\s*(["'][^"']*["']|[^\s>]+)/gi, '');
+        }
+
         const temp = document.createElement('div');
         temp.innerHTML = dirtyHtml;
 
@@ -66,10 +74,8 @@
         return temp.innerHTML;
     }
 
-    /**
-     * Retrieve all notes belonging to the current user.
-     */
-    function getAllNotes() {
+    // Internal raw read
+    function readRawNotes() {
         const key = getNotesStorageKey();
         try {
             const raw = localStorage.getItem(key);
@@ -80,7 +86,7 @@
             console.error('Error reading notes from localStorage:', e);
         }
 
-        // If no notes exist yet, initialize with sample starter notes
+        // If no notes exist yet, initialize with sample starter note
         const defaultNotes = [
             {
                 id: 'note_starter_1',
@@ -101,20 +107,18 @@
                 updatedAt: new Date().toISOString()
             }
         ];
-        saveAllNotes(defaultNotes);
+        writeRawNotes(defaultNotes);
         return defaultNotes;
     }
 
-    /**
-     * Save the entire notes array back to LocalStorage.
-     */
-    function saveAllNotes(notesArray) {
+    // Internal raw write
+    function writeRawNotes(notesArray) {
         const key = getNotesStorageKey();
         try {
             localStorage.setItem(key, JSON.stringify(notesArray));
         } catch (e) {
             if (e.name === 'QuotaExceededError') {
-                console.error('LocalStorage quota exceeded! In production, images and notes are stored in MongoDB/S3.');
+                console.error('LocalStorage quota exceeded! In production, notes are stored in MongoDB/S3.');
                 alert('Warning: LocalStorage quota reached. In the full-stack version, data is saved directly to your MongoDB database.');
             } else {
                 console.error('Failed to save notes:', e);
@@ -123,25 +127,48 @@
     }
 
     /**
-     * Get a single note by ID.
+     * Retrieve all notes belonging to the current user.
+     * @returns {Promise<Array>}
      */
-    function getNoteById(id) {
-        const notes = getAllNotes();
+    async function getAllNotes() {
+        return Promise.resolve(readRawNotes());
+    }
+
+    /**
+     * Retrieve all notes belonging to a specific folder.
+     * @param {string} folderId
+     * @returns {Promise<Array>}
+     */
+    async function getNotesByFolder(folderId) {
+        const notes = await getAllNotes();
+        if (!folderId) return [];
+        return notes.filter(n => n.folderId === folderId);
+    }
+
+    /**
+     * Get a single note by ID.
+     * @param {string} id
+     * @returns {Promise<Object|null>}
+     */
+    async function getNoteById(id) {
+        const notes = await getAllNotes();
         return notes.find(n => n.id === id) || null;
     }
 
     /**
      * Create a new note.
-     * Note model matches MongoDB schema expectations:
-     * - id / _id
-     * - title
-     * - content
-     * - folderId (nullable)
-     * - createdAt
-     * - updatedAt
+     * Note model:
+     * - id: string
+     * - title: string
+     * - content: sanitized HTML string
+     * - folderId: string | null
+     * - createdAt: ISO 8601 string
+     * - updatedAt: ISO 8601 string
+     * @param {Object} data
+     * @returns {Promise<Object>}
      */
-    function createNote(data = {}) {
-        const notes = getAllNotes();
+    async function createNote(data = {}) {
+        const notes = await getAllNotes();
         const newNote = {
             id: 'note_' + (crypto.randomUUID ? crypto.randomUUID() : Date.now()),
             title: data.title ? data.title.trim() : 'Untitled Note',
@@ -152,11 +179,10 @@
         };
 
         notes.unshift(newNote); // newest at the top
-        saveAllNotes(notes);
+        writeRawNotes(notes);
 
-        // Synchronize with existing folder item counts if assigned to a folder
         if (newNote.folderId) {
-            syncFolderItems(newNote.folderId);
+            await syncFolderItems(newNote.folderId);
         }
 
         return newNote;
@@ -164,9 +190,12 @@
 
     /**
      * Update an existing note's title and/or content.
+     * @param {string} id
+     * @param {Object} updates
+     * @returns {Promise<Object|null>}
      */
-    function updateNote(id, updates = {}) {
-        const notes = getAllNotes();
+    async function updateNote(id, updates = {}) {
+        const notes = await getAllNotes();
         const index = notes.findIndex(n => n.id === id);
         if (index === -1) return null;
 
@@ -181,10 +210,10 @@
             const oldFolderId = note.folderId;
             note.folderId = updates.folderId;
             if (oldFolderId && oldFolderId !== note.folderId) {
-                syncFolderItems(oldFolderId);
+                await syncFolderItems(oldFolderId);
             }
             if (note.folderId) {
-                syncFolderItems(note.folderId);
+                await syncFolderItems(note.folderId);
             }
         }
         note.updatedAt = new Date().toISOString();
@@ -192,10 +221,10 @@
         // Move updated note to the top of list
         notes.splice(index, 1);
         notes.unshift(note);
-        saveAllNotes(notes);
+        writeRawNotes(notes);
 
         if (note.folderId) {
-            syncFolderItems(note.folderId);
+            await syncFolderItems(note.folderId);
         }
 
         return note;
@@ -203,24 +232,28 @@
 
     /**
      * Delete a note by ID.
+     * @param {string} id
+     * @returns {Promise<boolean>}
      */
-    function deleteNote(id) {
-        const notes = getAllNotes();
+    async function deleteNote(id) {
+        const notes = await getAllNotes();
         const noteToDelete = notes.find(n => n.id === id);
         const filtered = notes.filter(n => n.id !== id);
-        saveAllNotes(filtered);
+        writeRawNotes(filtered);
 
         if (noteToDelete && noteToDelete.folderId) {
-            syncFolderItems(noteToDelete.folderId);
+            await syncFolderItems(noteToDelete.folderId);
         }
         return true;
     }
 
     /**
      * Duplicate an existing note.
+     * @param {string} id
+     * @returns {Promise<Object|null>}
      */
-    function duplicateNote(id) {
-        const original = getNoteById(id);
+    async function duplicateNote(id) {
+        const original = await getNoteById(id);
         if (!original) return null;
 
         return createNote({
@@ -232,22 +265,22 @@
 
     /**
      * Retrieve all folders for the current user from StudyOS folders storage.
-     * Reuses the existing format created by library.js:
-     * localStorage['folders'][userEmail] = [ { id, name, itemCount, lastModified }, ... ]
+     * @returns {Promise<Array>}
      */
-    function getFolders() {
+    async function getFolders() {
         const email = getUserEmail();
         try {
             const allFolders = JSON.parse(localStorage.getItem('folders')) || {};
-            return allFolders[email] || [];
+            return Promise.resolve(allFolders[email] || []);
         } catch (e) {
             console.error('Error fetching folders:', e);
-            return [];
+            return Promise.resolve([]);
         }
     }
 
     /**
      * Save folders array back to existing StudyOS storage.
+     * @param {Array} foldersArray
      */
     function saveFolders(foldersArray) {
         const email = getUserEmail();
@@ -262,8 +295,10 @@
 
     /**
      * Create a new folder in StudyOS.
+     * @param {string} name
+     * @returns {Promise<Object|null>}
      */
-    function createFolder(name) {
+    async function createFolder(name) {
         if (!name || !name.trim()) return null;
         const trimmed = name.trim();
         const newFolder = {
@@ -272,7 +307,7 @@
             itemCount: 0,
             lastModified: new Date().toISOString()
         };
-        const currentFolders = getFolders();
+        const currentFolders = await getFolders();
         currentFolders.push(newFolder);
         saveFolders(currentFolders);
         return newFolder;
@@ -280,37 +315,38 @@
 
     /**
      * Move a note to a target folder (or null for root/unfiled).
+     * @param {string} noteId
+     * @param {string|null} targetFolderId
+     * @returns {Promise<Object|null>}
      */
-    function moveNoteToFolder(noteId, targetFolderId) {
+    async function moveNoteToFolder(noteId, targetFolderId) {
         return updateNote(noteId, { folderId: targetFolderId });
     }
 
     /**
-     * CONVERT NOTE TO FOLDER (Feature Requirement #8):
-     * 1. Creates a brand new folder named after the note (or a custom name).
-     * 2. Preserves the original note and moves it into the newly created folder.
-     * 3. Retains all formatted text, images, and metadata.
-     * 4. Updates folder itemCount and lastModified timestamps.
+     * Convert note to folder:
+     * 1. Creates a brand new folder named after the note.
+     * 2. Moves note inside it.
+     * 3. Syncs folder itemCount and timestamps.
+     * @param {string} noteId
+     * @param {string} [customFolderName]
+     * @returns {Promise<Object>}
      */
-    function convertNoteToFolder(noteId, customFolderName) {
-        const note = getNoteById(noteId);
+    async function convertNoteToFolder(noteId, customFolderName) {
+        const note = await getNoteById(noteId);
         if (!note) {
             throw new Error('Note not found');
         }
 
         const folderName = (customFolderName && customFolderName.trim()) || note.title || 'Untitled Folder';
         
-        // 1. Create the folder using existing StudyOS structure
-        const newFolder = createFolder(folderName);
+        const newFolder = await createFolder(folderName);
         if (!newFolder) {
             throw new Error('Could not create folder');
         }
 
-        // 2. Assign note to this folder, preserving everything
-        const updatedNote = updateNote(noteId, { folderId: newFolder.id });
-
-        // 3. Sync folder item count and timestamps
-        syncFolderItems(newFolder.id);
+        const updatedNote = await updateNote(noteId, { folderId: newFolder.id });
+        await syncFolderItems(newFolder.id);
 
         return {
             folder: newFolder,
@@ -319,12 +355,14 @@
     }
 
     /**
-     * Keep folder item count and timestamp synced with notes
+     * Keep folder item count and timestamp synced with notes.
+     * @param {string} folderId
+     * @returns {Promise<void>}
      */
-    function syncFolderItems(folderId) {
+    async function syncFolderItems(folderId) {
         if (!folderId) return;
-        const notes = getAllNotes().filter(n => n.folderId === folderId);
-        const folders = getFolders();
+        const notes = (await getAllNotes()).filter(n => n.folderId === folderId);
+        const folders = await getFolders();
         const folder = folders.find(f => f.id === folderId);
         if (folder) {
             folder.itemCount = notes.length;
@@ -333,9 +371,10 @@
         }
     }
 
-    // Expose public API on window.NotesService
+    // Expose public asynchronous API on window.NotesService
     window.NotesService = {
         getAllNotes,
+        getNotesByFolder,
         getNoteById,
         createNote,
         updateNote,
@@ -345,8 +384,8 @@
         createFolder,
         moveNoteToFolder,
         convertNoteToFolder,
+        syncFolderItems,
         sanitizeHTML
     };
 
 })(window);
-
