@@ -79,7 +79,10 @@
         // CASE 1: Valid Folder
         // ----------------------------------------------------
         if (currentFolder) {
-            const pagePrefix = activeTab === 'notes' ? 'Folder Notes — ' : '';
+            let pagePrefix = '';
+            if (activeTab === 'notes') pagePrefix = 'Folder Notes — ';
+            else if (activeTab === 'resources') pagePrefix = 'Folder Resources — ';
+
             document.title = `StudyOS — ${pagePrefix}${currentFolder.name} Workspace`;
 
             headerEl.className = "bg-surface/80 backdrop-blur-xl border-b border-outline-variant/30 shadow-[0_4px_25px_rgba(0,0,0,0.25)] flex justify-between items-center px-4 md:px-6 h-14 shrink-0 z-40";
@@ -121,14 +124,13 @@
                         <span>Notes</span>
                     </a>
 
-                    <!-- Resources Tab (Disabled with 'Soon' in Phase 2; activates in Phase 3) -->
-                    <button type="button" disabled
-                        class="px-2 sm:px-3 py-1 text-xs font-label-md rounded-lg text-on-surface-variant/50 cursor-not-allowed flex items-center gap-1.5 transition-all opacity-75"
-                        title="Resources page — Coming in Phase 3">
+                    <!-- Resources Tab (Active in Phase 3) -->
+                    <a href="folder-resources.html?id=${encodeURIComponent(folderId)}"
+                        class="px-2.5 sm:px-3 py-1 text-xs font-label-md rounded-lg transition-all flex items-center gap-1.5 ${activeTab === 'resources' ? 'bg-primary-container/20 text-primary border border-primary-container/30 shadow-sm font-medium' : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-variant/40'}"
+                        title="Folder Resources Workspace">
                         <span class="material-symbols-outlined text-[14px]">folder_shared</span>
-                        <span class="hidden xs:inline">Resources</span>
-                        <span class="text-[9px] px-1.5 py-0.2 rounded bg-surface-variant/70 text-on-surface-variant/70 uppercase font-mono tracking-wider">Soon</span>
-                    </button>
+                        <span>Resources</span>
+                    </a>
 
                     <!-- Flashcards Tab (Design proposal only) -->
                     <button type="button" disabled
