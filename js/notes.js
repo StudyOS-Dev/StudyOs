@@ -1,9 +1,9 @@
 /**
- * StudyOS - Smart Notes Editor Controller
+ * StudyOS - Smart Notes Editor Controller (Asynchronous NotesService Integration)
  * 
  * Features implemented:
  * 1. Rich Text Formatting Toolbar with Selection preservation
- * 2. Auto-save with debouncing & visual save status indicator
+ * 2. Auto-save with debouncing & race-condition protection
  * 3. Notes Management (Create, Switch, Rename, Duplicate, Move, Delete)
  * 4. Image Support (Clipboard paste, File picker upload, URL insertion)
  * 5. Convert Note to Folder workflow (Preserves full note content in new folder)
@@ -12,7 +12,7 @@
  * 8. Clean modular code structured for future React.js + Node/Express migration
  */
 
-document.addEventListener("DOMContentLoaded", () => {
+document.addEventListener("DOMContentLoaded", async () => {
     'use strict';
 
     // ----------------------------------------------------
@@ -115,6 +115,7 @@ document.addEventListener("DOMContentLoaded", () => {
     // 3. APPLICATION STATE
     // ----------------------------------------------------
     let currentNote = null;
+    let navigationFolderId = null; // Explicit originating folder context (null = Library / Smart Notes)
     let autoSaveTimeout = null;
     let isSaving = false;
     let hasUnsavedChanges = false;
@@ -123,37 +124,52 @@ document.addEventListener("DOMContentLoaded", () => {
     // ----------------------------------------------------
     // 4. INITIALIZATION & URL PARAMETER HANDLING
     // ----------------------------------------------------
-    function init() {
+    async function init() {
         const urlParams = new URLSearchParams(window.location.search);
         const requestedNoteId = urlParams.get("id");
         const requestedFolderId = urlParams.get("folderId");
 
-        const allNotes = window.NotesService.getAllNotes();
+        // Validate requestedFolderId against existing user folders
+        const userFolders = await window.NotesService.getFolders();
+        const matchedFolder = requestedFolderId ? userFolders.find(f => f.id === requestedFolderId) : null;
+        navigationFolderId = matchedFolder ? matchedFolder.id : null;
+
+        const allNotes = await window.NotesService.getAllNotes();
 
         if (requestedNoteId) {
-            currentNote = window.NotesService.getNoteById(requestedNoteId);
+            currentNote = await window.NotesService.getNoteById(requestedNoteId);
         }
 
-        // If no note found with requested ID, pick first note or create one
+        // If no note found with requested ID, pick first note in folder/library or create one
         if (!currentNote) {
-            if (allNotes.length > 0) {
-                // If folderId is specified, try to find a note in that folder
-                if (requestedFolderId) {
-                    currentNote = allNotes.find(n => n.folderId === requestedFolderId) || allNotes[0];
+            if (navigationFolderId) {
+                // Folder context: find existing note in this folder, or create new note in this folder
+                const folderNote = allNotes.find(n => n.folderId === navigationFolderId);
+                if (folderNote) {
+                    currentNote = folderNote;
                 } else {
-                    currentNote = allNotes[0];
+                    currentNote = await window.NotesService.createNote({
+                        title: "Untitled Note",
+                        content: "<p></p>",
+                        folderId: navigationFolderId
+                    });
                 }
             } else {
-                currentNote = window.NotesService.createNote({
-                    title: "Untitled Note",
-                    content: "<p></p>",
-                    folderId: requestedFolderId || null
-                });
+                // Library / Smart Notes context: restore last-edited note or create unfiled note
+                if (allNotes.length > 0) {
+                    currentNote = allNotes[0];
+                } else {
+                    currentNote = await window.NotesService.createNote({
+                        title: "Untitled Note",
+                        content: "<p></p>",
+                        folderId: null
+                    });
+                }
             }
         }
 
-        loadNoteIntoEditor(currentNote);
-        renderNotesDrawerList();
+        await loadNoteIntoEditor(currentNote);
+        await renderNotesDrawerList();
         setupToolbarEvents();
         setupEditorEvents();
         setupKeyboardShortcuts();
@@ -164,7 +180,7 @@ document.addEventListener("DOMContentLoaded", () => {
     // ----------------------------------------------------
     // 5. EDITOR CONTENT LOADING & DISPLAY
     // ----------------------------------------------------
-    function loadNoteIntoEditor(note) {
+    async function loadNoteIntoEditor(note) {
         if (!note) return;
         currentNote = note;
         hasUnsavedChanges = false;
@@ -173,8 +189,8 @@ document.addEventListener("DOMContentLoaded", () => {
         noteTitleInput.value = note.title || "";
         editorBody.innerHTML = note.content || "<p></p>";
 
-        // Update Breadcrumb
-        updateBreadcrumbs();
+        // Update Breadcrumb & Close link
+        await updateBreadcrumbs();
 
         // Update timestamp & status
         updateLastEditedLabel(note.updatedAt);
@@ -184,24 +200,28 @@ document.addEventListener("DOMContentLoaded", () => {
         highlightActiveNoteInList(note.id);
     }
 
-    function updateBreadcrumbs() {
+    async function updateBreadcrumbs() {
         if (!currentNote) return;
 
-        // Folder name
-        if (currentNote.folderId) {
-            const folders = window.NotesService.getFolders();
-            const folder = folders.find(f => f.id === currentNote.folderId);
+        // Originating folder navigation context takes precedence
+        if (navigationFolderId) {
+            const folders = await window.NotesService.getFolders();
+            const folder = folders.find(f => f.id === navigationFolderId);
             if (folder) {
+                // When opened inside a folder context, breadcrumb returns to folder-notes.html
                 breadcrumbFolderEl.innerHTML = `
-                    <a href="folder.html?id=${folder.id}" class="hover:text-primary transition-colors flex items-center gap-1">
+                    <a href="folder-notes.html?id=${encodeURIComponent(folder.id)}" class="hover:text-primary transition-colors flex items-center gap-1">
                         <span class="material-symbols-outlined text-[16px]">folder</span>
                         <span>${escapeHTML(folder.name)}</span>
                     </a>
                 `;
             } else {
-                breadcrumbFolderEl.textContent = "Unfiled";
+                breadcrumbFolderEl.innerHTML = `
+                    <a href="library.html" class="hover:text-primary transition-colors">Library</a>
+                `;
             }
         } else {
+            // Library / Smart Notes context returns to Library
             breadcrumbFolderEl.innerHTML = `
                 <a href="library.html" class="hover:text-primary transition-colors">Library</a>
             `;
@@ -209,6 +229,18 @@ document.addEventListener("DOMContentLoaded", () => {
 
         // Note title in breadcrumb
         breadcrumbNoteEl.textContent = currentNote.title || "Untitled Note";
+
+        // Keep close button aligned with navigation context
+        const closeEditorBtn = document.querySelector('a[title*="Back to"]');
+        if (closeEditorBtn) {
+            if (navigationFolderId) {
+                closeEditorBtn.href = `folder-notes.html?id=${encodeURIComponent(navigationFolderId)}`;
+                closeEditorBtn.title = "Back to Folder Notes";
+            } else {
+                closeEditorBtn.href = "library.html";
+                closeEditorBtn.title = "Back to Library";
+            }
+        }
     }
 
     function updateLastEditedLabel(isoDateStr) {
@@ -221,36 +253,25 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!saveStatusEl) return;
         if (status === "Saving") {
             saveStatusEl.innerHTML = `
-                <span class="w-2 h-2 rounded-full bg-primary animate-pulse"></span>
-                <span>Saving...</span>
+                <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+                <span class="text-amber-400">Saving...</span>
             `;
-            saveStatusEl.className = "flex items-center gap-1.5 text-xs font-code-sm text-primary";
-        } else if (status === "Unsaved") {
-            saveStatusEl.innerHTML = `
-                <span class="w-2 h-2 rounded-full bg-error"></span>
-                <span>Unsaved changes</span>
-            `;
-            saveStatusEl.className = "flex items-center gap-1.5 text-xs font-code-sm text-error";
-        } else {
+        } else if (status === "Saved") {
             saveStatusEl.innerHTML = `
                 <span class="material-symbols-outlined text-[14px] text-green-400">check_circle</span>
                 <span>Saved</span>
             `;
-            saveStatusEl.className = "flex items-center gap-1.5 text-xs font-code-sm text-on-surface-variant/70";
+        } else if (status === "Unsaved") {
+            saveStatusEl.innerHTML = `
+                <span class="w-2 h-2 rounded-full bg-outline"></span>
+                <span class="text-on-surface-variant">Unsaved</span>
+            `;
         }
     }
 
     // ----------------------------------------------------
-    // 6. SAVING LOGIC (DEBOUNCED AUTO-SAVE & MANUAL SAVE)
+    // 6. AUTO-SAVE & MANUAL SAVE (Race-Condition Protected)
     // ----------------------------------------------------
-    /**
-     * How the editor saves content:
-     * - Every keystroke marks `hasUnsavedChanges = true` and updates save status to "Unsaved".
-     * - An auto-save timer (debounced by 800ms) triggers `saveCurrentNote()`.
-     * - `saveCurrentNote()` extracts HTML from `editorBody.innerHTML` and title from `noteTitleInput.value`.
-     * - It cleans dangerous tags using `NotesService.sanitizeHTML()` and saves to LocalStorage.
-     * - In the full-stack version, this triggers a `PUT /api/notes/:id` request with the JSON payload.
-     */
     function triggerAutoSave() {
         hasUnsavedChanges = true;
         setSaveStatus("Unsaved");
@@ -264,40 +285,44 @@ document.addEventListener("DOMContentLoaded", () => {
         }, 800);
     }
 
-    function saveCurrentNote() {
+    async function saveCurrentNote() {
         if (!currentNote || isSaving) return;
         isSaving = true;
         setSaveStatus("Saving");
 
+        const targetId = currentNote.id;
         const updatedTitle = noteTitleInput.value.trim() || "Untitled Note";
         const updatedContent = editorBody.innerHTML;
 
-        const updated = window.NotesService.updateNote(currentNote.id, {
-            title: updatedTitle,
-            content: updatedContent
-        });
+        try {
+            const updated = await window.NotesService.updateNote(targetId, {
+                title: updatedTitle,
+                content: updatedContent
+            });
 
-        if (updated) {
-            currentNote = updated;
-            hasUnsavedChanges = false;
-            setSaveStatus("Saved");
-            updateLastEditedLabel(currentNote.updatedAt);
-            breadcrumbNoteEl.textContent = currentNote.title;
-            renderNotesDrawerList();
+            // Prevent race condition: only apply if user hasn't switched to a different note while saving
+            if (updated && currentNote && currentNote.id === targetId) {
+                currentNote = updated;
+                hasUnsavedChanges = false;
+                setSaveStatus("Saved");
+                updateLastEditedLabel(currentNote.updatedAt);
+                breadcrumbNoteEl.textContent = currentNote.title;
+                await renderNotesDrawerList();
+            }
+        } catch (e) {
+            console.error("StudyOS: Error saving note", e);
+            setSaveStatus("Unsaved");
+        } finally {
+            isSaving = false;
         }
-
-        isSaving = false;
     }
 
     // ----------------------------------------------------
     // 7. RICH-TEXT EDITING COMMANDS & SELECTION HANDLING
     // ----------------------------------------------------
-    /**
-     * Preserves selection range so formatting commands and modals don't lose focus.
-     */
     function saveSelection() {
         const sel = window.getSelection();
-        if (sel.rangeCount > 0) {
+        if (sel && sel.rangeCount > 0) {
             savedSelectionRange = sel.getRangeAt(0);
         }
     }
@@ -305,88 +330,62 @@ document.addEventListener("DOMContentLoaded", () => {
     function restoreSelection() {
         if (savedSelectionRange) {
             const sel = window.getSelection();
-            sel.removeAllRanges();
-            sel.addRange(savedSelectionRange);
+            if (sel) {
+                sel.removeAllRanges();
+                sel.addRange(savedSelectionRange);
+            }
         }
     }
 
-    /**
-     * How formatting commands work:
-     * - Most basic formatting (bold, italic, lists) uses `document.execCommand(cmd, false, val)`.
-     * - All toolbar buttons use `mousedown -> e.preventDefault()` to prevent the editor from
-     *   losing keyboard focus and dropping the active user selection.
-     */
-    function executeFormat(command, value = null) {
+    function executeCommand(command, value = null) {
         editorBody.focus();
         restoreSelection();
         document.execCommand(command, false, value);
+        saveSelection();
         triggerAutoSave();
-        updateToolbarActiveStates();
     }
 
     function setupToolbarEvents() {
-        // Prevent toolbar buttons from stealing focus from editor
-        const toolbarButtons = document.querySelectorAll(".format-btn");
-        toolbarButtons.forEach(btn => {
-            btn.addEventListener("mousedown", (e) => {
-                e.preventDefault(); // Prevents editor blur!
-            });
-            btn.addEventListener("click", () => {
+        // Standard format buttons
+        document.querySelectorAll(".format-btn").forEach(btn => {
+            btn.addEventListener("click", (e) => {
+                e.preventDefault();
                 const command = btn.getAttribute("data-command");
                 const value = btn.getAttribute("data-value") || null;
-                if (command) {
-                    executeFormat(command, value);
-                }
+                executeCommand(command, value);
             });
         });
 
-        // Block / Heading level formatting dropdown
+        // Block format dropdown (Paragraph, H1, H2, H3)
         if (blockFormatSelect) {
             blockFormatSelect.addEventListener("change", () => {
                 const tag = blockFormatSelect.value;
-                executeFormat("formatBlock", tag);
+                executeCommand("formatBlock", tag ? `<${tag}>` : "<p>");
             });
         }
 
         // Font size dropdown
         if (fontSizeSelect) {
             fontSizeSelect.addEventListener("change", () => {
-                const sizeVal = fontSizeSelect.value;
-                if (!sizeVal) return;
-                // Standard execCommand supports fontSize 1-7
-                executeFormat("fontSize", sizeVal);
+                executeCommand("fontSize", fontSizeSelect.value);
             });
         }
 
-        // Text color selector
+        // Text color picker
         if (textColorSelect) {
             textColorSelect.addEventListener("change", () => {
-                const color = textColorSelect.value;
-                if (color) {
-                    executeFormat("foreColor", color);
-                }
+                executeCommand("foreColor", textColorSelect.value);
             });
         }
 
-        // Highlight color selector
+        // Text highlight color picker
         if (highlightColorSelect) {
             highlightColorSelect.addEventListener("change", () => {
-                const color = highlightColorSelect.value;
-                if (color === "transparent") {
-                    executeFormat("removeFormat");
-                } else if (color) {
-                    // Try hiliteColor (standard in modern browsers)
-                    try {
-                        document.execCommand("hiliteColor", false, color);
-                    } catch (e) {
-                        document.execCommand("backColor", false, color);
-                    }
-                    triggerAutoSave();
-                }
+                executeCommand("hiliteColor", highlightColorSelect.value);
             });
         }
 
-        // Emoji insertion
+        // Emoji picker
         if (emojiPickerBtn && emojiPopover) {
             emojiPickerBtn.addEventListener("click", (e) => {
                 e.stopPropagation();
@@ -394,72 +393,38 @@ document.addEventListener("DOMContentLoaded", () => {
                 emojiPopover.classList.toggle("hidden");
             });
 
-            emojiPopover.querySelectorAll(".emoji-btn").forEach(btn => {
+            document.querySelectorAll(".emoji-btn").forEach(btn => {
                 btn.addEventListener("click", () => {
                     const emoji = btn.textContent.trim();
-                    insertTextAtCursor(emoji);
+                    restoreSelection();
+                    executeCommand("insertText", emoji);
                     emojiPopover.classList.add("hidden");
                 });
             });
-        }
 
-        // Close dropdowns/popovers on document click
-        document.addEventListener("click", (e) => {
-            if (emojiPopover && !emojiPopover.contains(e.target) && e.target !== emojiPickerBtn) {
-                emojiPopover.classList.add("hidden");
-            }
-            if (overflowMenuDropdown && !overflowMenuDropdown.contains(e.target) && e.target !== overflowMenuBtn) {
-                overflowMenuDropdown.classList.add("hidden");
-            }
-        });
-    }
-
-    /**
-     * Inserts text or emojis at the current caret position.
-     */
-    function insertTextAtCursor(text) {
-        editorBody.focus();
-        restoreSelection();
-        const sel = window.getSelection();
-        if (sel.rangeCount > 0) {
-            const range = sel.getRangeAt(0);
-            range.deleteContents();
-            const textNode = document.createTextNode(text);
-            range.insertNode(textNode);
-            // Move cursor right after inserted text
-            range.setStartAfter(textNode);
-            range.setEndAfter(textNode);
-            sel.removeAllRanges();
-            sel.addRange(range);
-            triggerAutoSave();
-        }
-    }
-
-    function updateToolbarActiveStates() {
-        const queryCommands = ["bold", "italic", "underline", "strikeThrough", "insertUnorderedList", "insertOrderedList", "justifyLeft", "justifyCenter", "justifyRight"];
-        queryCommands.forEach(cmd => {
-            try {
-                const isActive = document.queryCommandState(cmd);
-                const btn = document.querySelector(`.format-btn[data-command="${cmd}"]`);
-                if (btn) {
-                    if (isActive) {
-                        btn.classList.add("bg-primary-container/30", "text-primary");
-                    } else {
-                        btn.classList.remove("bg-primary-container/30", "text-primary");
-                    }
+            document.addEventListener("click", (e) => {
+                if (!emojiPopover.contains(e.target) && e.target !== emojiPickerBtn) {
+                    emojiPopover.classList.add("hidden");
                 }
-            } catch (e) {
-                // queryCommandState may throw in certain edge selections
-            }
-        });
+            });
+        }
+
+        // Insert Image button
+        if (insertImageBtn && imageModal) {
+            insertImageBtn.addEventListener("click", () => {
+                saveSelection();
+                imageModal.classList.remove("hidden");
+            });
+        }
     }
 
     // ----------------------------------------------------
-    // 8. EDITOR EVENT LISTENERS & COPY-PASTE / IMAGES
+    // 8. EDITOR EVENT HANDLERS & IMAGE PASTE
     // ----------------------------------------------------
     function setupEditorEvents() {
-        // Keystroke inputs in title and body
+        // Input events trigger auto-save
         noteTitleInput.addEventListener("input", () => {
+            breadcrumbNoteEl.textContent = noteTitleInput.value.trim() || "Untitled Note";
             triggerAutoSave();
         });
 
@@ -467,100 +432,75 @@ document.addEventListener("DOMContentLoaded", () => {
             triggerAutoSave();
         });
 
-        editorBody.addEventListener("keyup", updateToolbarActiveStates);
-        editorBody.addEventListener("mouseup", () => {
-            saveSelection();
-            updateToolbarActiveStates();
-            updateAIContextSelectionInfo();
-        });
+        // Track cursor/selection changes
+        editorBody.addEventListener("keyup", saveSelection);
+        editorBody.addEventListener("mouseup", saveSelection);
+        editorBody.addEventListener("focus", saveSelection);
 
-        // Ensure editor is never completely empty without at least a paragraph
-        editorBody.addEventListener("blur", () => {
-            if (!editorBody.innerHTML.trim()) {
-                editorBody.innerHTML = "<p></p>";
-            }
-        });
-
-        // Manual Save Button
+        // Save button
         if (saveBtn) {
             saveBtn.addEventListener("click", () => {
                 saveCurrentNote();
             });
         }
 
-        // Paste Handling (Sanitization & Image Paste)
+        // Handle image paste from clipboard directly into contenteditable
         editorBody.addEventListener("paste", (e) => {
             const clipboardData = e.clipboardData || window.clipboardData;
             if (!clipboardData) return;
 
-            // Check if user is pasting an image file directly
             const items = clipboardData.items;
             let imageHandled = false;
 
-            if (items) {
-                for (let i = 0; i < items.length; i++) {
-                    if (items[i].type.indexOf("image") !== -1) {
-                        const file = items[i].getAsFile();
-                        if (file) {
-                            handleImageFile(file);
-                            e.preventDefault();
-                            imageHandled = true;
-                            break;
-                        }
+            for (let i = 0; i < items.length; i++) {
+                if (items[i].type.indexOf("image") !== -1) {
+                    imageHandled = true;
+                    const file = items[i].getAsFile();
+                    if (file) {
+                        e.preventDefault();
+                        handleLocalImageFile(file);
                     }
+                    break;
                 }
             }
 
-            if (imageHandled) return;
-
-            // If pasting HTML/Text, let browser paste formatted content, then sanitize on save
-            setTimeout(() => {
-                triggerAutoSave();
-            }, 50);
+            if (!imageHandled) {
+                setTimeout(triggerAutoSave, 50);
+            }
         });
     }
 
-    /**
-     * How images are inserted:
-     * - For this prototype, images are converted to base64 Data URLs with client-side size checks (< 3MB).
-     * - The image is wrapped in a clean, responsive `.note-image-container` wrapper with max-width containment.
-     * - Future Backend Integration: When Express + Multer are connected, the file is sent via
-     *   `FormData` to `POST /api/upload`, and the response URL (e.g. `/uploads/image-123.jpg`)
-     *   is inserted into the note instead of large base64 strings.
-     */
-    function handleImageFile(file) {
+    // Helper to read and insert images as Base64 data URLs
+    function handleLocalImageFile(file) {
         if (!file.type.startsWith("image/")) {
-            alert("Please choose a valid image file (PNG, JPG, GIF, WebP).");
+            alert("Please choose a valid image file.");
             return;
         }
 
-        // Limit size for LocalStorage safety (max 2.5MB in prototype)
+        // Max 2.5MB check for performance
         if (file.size > 2.5 * 1024 * 1024) {
-            alert("Image exceeds 2.5MB. In this prototype, LocalStorage has limited capacity. In the production version, Multer handles large file uploads to cloud storage.");
+            alert("Image is larger than 2.5MB. Please choose a smaller image to preserve local storage limits.");
             return;
         }
 
         const reader = new FileReader();
-        reader.onload = (event) => {
-            insertImageHTML(event.target.result);
+        reader.onload = (e) => {
+            const dataUrl = e.target.result;
+            restoreSelection();
+            executeCommand("insertImage", dataUrl);
+            styleInsertedImages();
+            if (imageModal) imageModal.classList.add("hidden");
         };
         reader.readAsDataURL(file);
     }
 
-    function insertImageHTML(src) {
-        if (!src) return;
-        editorBody.focus();
-        restoreSelection();
-
-        const imgHTML = `
-            <div class="note-image-wrapper my-4 text-center">
-                <img src="${src}" alt="Note attachment" class="rounded-xl max-w-full md:max-w-xl mx-auto shadow-lg border border-outline-variant/30 object-contain hover:scale-[1.01] transition-transform" />
-            </div>
-            <p></p>
-        `;
-
-        document.execCommand("insertHTML", false, imgHTML);
-        triggerAutoSave();
+    function styleInsertedImages() {
+        const imgs = editorBody.querySelectorAll("img");
+        imgs.forEach(img => {
+            if (!img.classList.contains("styled-note-img")) {
+                img.classList.add("styled-note-img", "rounded-xl", "max-w-full", "my-4", "border", "border-outline-variant/30", "shadow-lg");
+            }
+        });
     }
 
     // ----------------------------------------------------
@@ -568,25 +508,29 @@ document.addEventListener("DOMContentLoaded", () => {
     // ----------------------------------------------------
     function setupKeyboardShortcuts() {
         document.addEventListener("keydown", (e) => {
-            // Check for Ctrl or Meta (Command on Mac)
-            if (e.ctrlKey || e.metaKey) {
-                switch (e.key.toLowerCase()) {
-                    case "s":
-                        e.preventDefault();
-                        saveCurrentNote();
-                        break;
-                    case "b":
-                        // Let default or execCommand handle
-                        break;
-                    case "i":
-                        // Let default or execCommand handle
-                        break;
-                    case "u":
-                        // Let default or execCommand handle
-                        break;
-                    case "z":
-                        // Let default or execCommand handle
-                        break;
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+                e.preventDefault();
+                saveCurrentNote();
+            }
+
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") {
+                if (document.activeElement === editorBody) {
+                    e.preventDefault();
+                    executeCommand("bold");
+                }
+            }
+
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "i") {
+                if (document.activeElement === editorBody) {
+                    e.preventDefault();
+                    executeCommand("italic");
+                }
+            }
+
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "u") {
+                if (document.activeElement === editorBody) {
+                    e.preventDefault();
+                    executeCommand("underline");
                 }
             }
         });
@@ -595,12 +539,14 @@ document.addEventListener("DOMContentLoaded", () => {
     // ----------------------------------------------------
     // 10. NOTES DRAWER & LIST MANAGEMENT
     // ----------------------------------------------------
-    function renderNotesDrawerList() {
+    async function renderNotesDrawerList() {
         if (!notesListContainer) return;
-        const allNotes = window.NotesService.getAllNotes();
+        const drawerNotes = navigationFolderId
+            ? await window.NotesService.getNotesByFolder(navigationFolderId)
+            : await window.NotesService.getAllNotes();
         const searchQuery = searchNotesInput ? searchNotesInput.value.toLowerCase().trim() : "";
 
-        const filtered = allNotes.filter(note => {
+        const filtered = drawerNotes.filter(note => {
             const titleMatch = (note.title || "").toLowerCase().includes(searchQuery);
             const contentMatch = (note.content || "").toLowerCase().includes(searchQuery);
             return titleMatch || contentMatch;
@@ -654,12 +600,11 @@ document.addEventListener("DOMContentLoaded", () => {
                 </div>
             `;
 
-            item.addEventListener("click", () => {
+            item.addEventListener("click", async () => {
                 if (hasUnsavedChanges) {
-                    saveCurrentNote();
+                    await saveCurrentNote();
                 }
-                loadNoteIntoEditor(note);
-                // On mobile devices, close drawer after selection
+                await loadNoteIntoEditor(note);
                 if (window.innerWidth < 1024) {
                     closeNotesDrawer();
                 }
@@ -683,19 +628,19 @@ document.addEventListener("DOMContentLoaded", () => {
         });
     }
 
-    function handleCreateNewNote() {
+    async function handleCreateNewNote() {
         if (hasUnsavedChanges) {
-            saveCurrentNote();
+            await saveCurrentNote();
         }
 
-        const newNote = window.NotesService.createNote({
+        const newNote = await window.NotesService.createNote({
             title: "Untitled Note",
             content: "<p></p>",
-            folderId: currentNote ? currentNote.folderId : null
+            folderId: navigationFolderId || null
         });
 
-        loadNoteIntoEditor(newNote);
-        renderNotesDrawerList();
+        await loadNoteIntoEditor(newNote);
+        await renderNotesDrawerList();
         noteTitleInput.focus();
         noteTitleInput.select();
     }
@@ -709,265 +654,256 @@ document.addEventListener("DOMContentLoaded", () => {
         notesDrawer.classList.add("-translate-x-full");
     }
 
-    if (toggleDrawerBtn) toggleDrawerBtn.addEventListener("click", toggleNotesDrawer);
-    if (closeDrawerBtn) closeDrawerBtn.addEventListener("click", closeNotesDrawer);
-    if (newNoteBtn) newNoteBtn.addEventListener("click", handleCreateNewNote);
-    if (drawerNewNoteBtn) drawerNewNoteBtn.addEventListener("click", handleCreateNewNote);
-    if (searchNotesInput) searchNotesInput.addEventListener("input", renderNotesDrawerList);
-
     // ----------------------------------------------------
-    // 11. OVERFLOW ACTIONS & MODALS
+    // 11. OVERFLOW ACTIONS, MODALS & DIALOGS
     // ----------------------------------------------------
-    if (overflowMenuBtn && overflowMenuDropdown) {
-        overflowMenuBtn.addEventListener("click", (e) => {
-            e.stopPropagation();
-            overflowMenuDropdown.classList.toggle("hidden");
-        });
-    }
-
-    // Duplicate Note
-    if (actionDuplicateBtn) {
-        actionDuplicateBtn.addEventListener("click", () => {
-            overflowMenuDropdown.classList.add("hidden");
-            if (!currentNote) return;
-            const duplicate = window.NotesService.duplicateNote(currentNote.id);
-            if (duplicate) {
-                loadNoteIntoEditor(duplicate);
-                renderNotesDrawerList();
-            }
-        });
-    }
-
-    // Move Note to Folder
-    if (actionMoveBtn) {
-        actionMoveBtn.addEventListener("click", () => {
-            overflowMenuDropdown.classList.add("hidden");
-            openMoveModal();
-        });
-    }
-
-    function openMoveModal() {
-        if (!moveFolderSelect) return;
-        const folders = window.NotesService.getFolders();
-        moveFolderSelect.innerHTML = `<option value="">-- No Folder (Unfiled Library) --</option>`;
-
-        folders.forEach(f => {
-            const isSelected = currentNote && currentNote.folderId === f.id;
-            moveFolderSelect.innerHTML += `
-                <option value="${f.id}" ${isSelected ? "selected" : ""}>📁 ${escapeHTML(f.name)}</option>
-            `;
-        });
-
-        moveModal.classList.remove("hidden");
-    }
-
-    if (moveModalClose) {
-        moveModalClose.addEventListener("click", () => {
-            moveModal.classList.add("hidden");
-        });
-    }
-
-    if (moveModalSave) {
-        moveModalSave.addEventListener("click", () => {
-            if (!currentNote) return;
-            const targetFolderId = moveFolderSelect.value || null;
-            window.NotesService.moveNoteToFolder(currentNote.id, targetFolderId);
-            currentNote.folderId = targetFolderId;
-            updateBreadcrumbs();
-            renderNotesDrawerList();
-            moveModal.classList.add("hidden");
-        });
-    }
-
-    if (createFolderInlineBtn) {
-        createFolderInlineBtn.addEventListener("click", () => {
-            const name = prompt("Enter new folder name:")?.trim();
-            if (name) {
-                const newFolder = window.NotesService.createFolder(name);
-                if (newFolder) {
-                    openMoveModal(); // Refresh dropdown
-                    moveFolderSelect.value = newFolder.id;
-                }
-            }
-        });
-    }
-
-    // Convert Note to Folder (Requirement #8)
-    /**
-     * How Convert to Folder preserves the original note:
-     * 1. Opens confirmation dialog, pre-filling the folder name with the note's title.
-     * 2. `NotesService.convertNoteToFolder()` creates a new entry in `localStorage.folders`.
-     * 3. It sets the note's `folderId` to this new folder's ID.
-     * 4. All HTML formatting, inserted images, and created date are preserved intact.
-     * 5. The breadcrumb updates to show the new folder, and the user can click into the folder workspace.
-     */
-    if (actionConvertBtn) {
-        actionConvertBtn.addEventListener("click", () => {
-            overflowMenuDropdown.classList.add("hidden");
-            if (!currentNote) return;
-            convertFolderNameInput.value = currentNote.title || "New Folder";
-            convertModal.classList.remove("hidden");
-        });
-    }
-
-    if (convertModalClose) {
-        convertModalClose.addEventListener("click", () => {
-            convertModal.classList.add("hidden");
-        });
-    }
-
-    if (convertModalConfirm) {
-        convertModalConfirm.addEventListener("click", () => {
-            if (!currentNote) return;
-            convertModalConfirm.disabled = true;
-            convertModalConfirm.textContent = "Converting...";
-
-            try {
-                const folderName = convertFolderNameInput.value.trim() || currentNote.title || "Untitled Folder";
-                const result = window.NotesService.convertNoteToFolder(currentNote.id, folderName);
-                
-                convertModal.classList.add("hidden");
-                loadNoteIntoEditor(result.note);
-                renderNotesDrawerList();
-
-                // Show success toast with option to open folder
-                showToast(`Converted! Note is now inside folder "${escapeHTML(folderName)}". <a href="folder.html?id=${result.folder.id}" class="underline font-semibold ml-2">Open Folder →</a>`, 5000);
-            } catch (err) {
-                alert("Error converting note: " + err.message);
-            } finally {
-                convertModalConfirm.disabled = false;
-                convertModalConfirm.textContent = "Convert to Folder";
-            }
-        });
-    }
-
-    // Delete Note
-    if (actionDeleteBtn) {
-        actionDeleteBtn.addEventListener("click", () => {
-            overflowMenuDropdown.classList.add("hidden");
-            deleteModal.classList.remove("hidden");
-        });
-    }
-
-    if (deleteModalClose) {
-        deleteModalClose.addEventListener("click", () => {
-            deleteModal.classList.add("hidden");
-        });
-    }
-
-    if (deleteModalConfirm) {
-        deleteModalConfirm.addEventListener("click", () => {
-            if (!currentNote) return;
-            window.NotesService.deleteNote(currentNote.id);
-            deleteModal.classList.add("hidden");
-
-            const remaining = window.NotesService.getAllNotes();
-            if (remaining.length > 0) {
-                loadNoteIntoEditor(remaining[0]);
-            } else {
-                handleCreateNewNote();
-            }
-            renderNotesDrawerList();
-            showToast("Note deleted");
-        });
-    }
-
-    // Export Note
-    if (actionExportTxtBtn) {
-        actionExportTxtBtn.addEventListener("click", () => {
-            overflowMenuDropdown.classList.add("hidden");
-            if (!currentNote) return;
-            const tempDiv = document.createElement("div");
-            tempDiv.innerHTML = currentNote.content;
-            const plainText = `# ${currentNote.title}\n\n${tempDiv.textContent || tempDiv.innerText}`;
-            downloadFile(`${sanitizeFilename(currentNote.title)}.txt`, plainText, "text/plain");
-        });
-    }
-
-    if (actionExportMdBtn) {
-        actionExportMdBtn.addEventListener("click", () => {
-            overflowMenuDropdown.classList.add("hidden");
-            if (!currentNote) return;
-            // Basic HTML to Markdown conversion for heading, bold, lists
-            let md = `# ${currentNote.title}\n\n`;
-            let content = currentNote.content
-                .replace(/<h1>(.*?)<\/h1>/gi, "# $1\n\n")
-                .replace(/<h2>(.*?)<\/h2>/gi, "## $1\n\n")
-                .replace(/<h3>(.*?)<\/h3>/gi, "### $1\n\n")
-                .replace(/<strong>(.*?)<\/strong>/gi, "**$1**")
-                .replace(/<b>(.*?)<\/b>/gi, "**$1**")
-                .replace(/<em>(.*?)<\/em>/gi, "*$1*")
-                .replace(/<i>(.*?)<\/i>/gi, "*$1*")
-                .replace(/<li>(.*?)<\/li>/gi, "- $1\n")
-                .replace(/<\/ul>/gi, "\n")
-                .replace(/<\/ol>/gi, "\n")
-                .replace(/<p>(.*?)<\/p>/gi, "$1\n\n")
-                .replace(/<br\s*[\/]?>/gi, "\n");
-
-            const temp = document.createElement("div");
-            temp.innerHTML = content;
-            md += temp.textContent || temp.innerText;
-            downloadFile(`${sanitizeFilename(currentNote.title)}.md`, md, "text/markdown");
-        });
-    }
-
     function setupModalEvents() {
-        // Image Modal
-        if (insertImageBtn) {
-            insertImageBtn.addEventListener("click", () => {
-                saveSelection();
-                imageModal.classList.remove("hidden");
+        if (toggleDrawerBtn) toggleDrawerBtn.addEventListener("click", toggleNotesDrawer);
+        if (closeDrawerBtn) closeDrawerBtn.addEventListener("click", closeNotesDrawer);
+        if (newNoteBtn) newNoteBtn.addEventListener("click", handleCreateNewNote);
+        if (drawerNewNoteBtn) drawerNewNoteBtn.addEventListener("click", handleCreateNewNote);
+
+        if (searchNotesInput) {
+            searchNotesInput.addEventListener("input", () => {
+                renderNotesDrawerList();
             });
         }
 
+        // Close overflow dropdown when clicking outside
+        document.addEventListener("click", (e) => {
+            if (overflowMenuDropdown && !overflowMenuDropdown.contains(e.target) && e.target !== overflowMenuBtn) {
+                overflowMenuDropdown.classList.add("hidden");
+            }
+        });
+
+        // Overflow menu toggle
+        if (overflowMenuBtn && overflowMenuDropdown) {
+            overflowMenuBtn.addEventListener("click", (e) => {
+                e.stopPropagation();
+                overflowMenuDropdown.classList.toggle("hidden");
+            });
+        }
+
+        // Duplicate Note
+        if (actionDuplicateBtn) {
+            actionDuplicateBtn.addEventListener("click", async () => {
+                overflowMenuDropdown.classList.add("hidden");
+                if (!currentNote) return;
+                const duplicate = await window.NotesService.duplicateNote(currentNote.id);
+                if (duplicate) {
+                    await loadNoteIntoEditor(duplicate);
+                    await renderNotesDrawerList();
+                    showToast("Note duplicated");
+                }
+            });
+        }
+
+        // Move Note to Folder
+        if (actionMoveBtn) {
+            actionMoveBtn.addEventListener("click", async () => {
+                overflowMenuDropdown.classList.add("hidden");
+                await openMoveModal();
+            });
+        }
+
+        async function openMoveModal() {
+            if (!moveFolderSelect) return;
+            const folders = await window.NotesService.getFolders();
+            moveFolderSelect.innerHTML = `<option value="">-- No Folder (Unfiled Library) --</option>`;
+
+            folders.forEach(f => {
+                const isSelected = currentNote && currentNote.folderId === f.id;
+                moveFolderSelect.innerHTML += `
+                    <option value="${f.id}" ${isSelected ? "selected" : ""}>📁 ${escapeHTML(f.name)}</option>
+                `;
+            });
+
+            moveModal.classList.remove("hidden");
+        }
+
+        if (moveModalClose) {
+            moveModalClose.addEventListener("click", () => {
+                moveModal.classList.add("hidden");
+            });
+        }
+
+        if (moveModalSave) {
+            moveModalSave.addEventListener("click", async () => {
+                if (!currentNote) return;
+                const targetFolderId = moveFolderSelect.value || null;
+                await window.NotesService.moveNoteToFolder(currentNote.id, targetFolderId);
+                currentNote.folderId = targetFolderId;
+                await updateBreadcrumbs();
+                await renderNotesDrawerList();
+                moveModal.classList.add("hidden");
+                showToast("Note moved successfully");
+            });
+        }
+
+        if (createFolderInlineBtn) {
+            createFolderInlineBtn.addEventListener("click", async () => {
+                const name = prompt("Enter new folder name:")?.trim();
+                if (name) {
+                    const newFolder = await window.NotesService.createFolder(name);
+                    if (newFolder) {
+                        await openMoveModal(); // Refresh dropdown
+                        moveFolderSelect.value = newFolder.id;
+                    }
+                }
+            });
+        }
+
+        // Convert Note to Folder
+        if (actionConvertBtn) {
+            actionConvertBtn.addEventListener("click", () => {
+                overflowMenuDropdown.classList.add("hidden");
+                if (!currentNote) return;
+                convertFolderNameInput.value = currentNote.title || "New Folder";
+                convertModal.classList.remove("hidden");
+            });
+        }
+
+        if (convertModalClose) {
+            convertModalClose.addEventListener("click", () => {
+                convertModal.classList.add("hidden");
+            });
+        }
+
+        if (convertModalConfirm) {
+            convertModalConfirm.addEventListener("click", async () => {
+                if (!currentNote) return;
+                convertModalConfirm.disabled = true;
+                convertModalConfirm.textContent = "Converting...";
+
+                try {
+                    const folderName = convertFolderNameInput.value.trim() || currentNote.title || "Untitled Folder";
+                    const result = await window.NotesService.convertNoteToFolder(currentNote.id, folderName);
+                    
+                    convertModal.classList.add("hidden");
+                    await loadNoteIntoEditor(result.note);
+                    await renderNotesDrawerList();
+
+                    showToast(`Converted! Note is now inside folder "${escapeHTML(folderName)}". <a href="folder-notes.html?id=${result.folder.id}" class="underline font-semibold ml-2">Open Folder Notes →</a>`, 5000);
+                } catch (err) {
+                    alert("Error converting note: " + err.message);
+                } finally {
+                    convertModalConfirm.disabled = false;
+                    convertModalConfirm.textContent = "Convert to Folder";
+                }
+            });
+        }
+
+        // Delete Note
+        if (actionDeleteBtn) {
+            actionDeleteBtn.addEventListener("click", () => {
+                overflowMenuDropdown.classList.add("hidden");
+                deleteModal.classList.remove("hidden");
+            });
+        }
+
+        if (deleteModalClose) {
+            deleteModalClose.addEventListener("click", () => {
+                deleteModal.classList.add("hidden");
+            });
+        }
+
+        if (deleteModalConfirm) {
+            deleteModalConfirm.addEventListener("click", async () => {
+                if (!currentNote) return;
+                await window.NotesService.deleteNote(currentNote.id);
+                deleteModal.classList.add("hidden");
+
+                const remaining = await window.NotesService.getAllNotes();
+                if (remaining.length > 0) {
+                    if (navigationFolderId) {
+                        const nextFolderNote = remaining.find(n => n.folderId === navigationFolderId);
+                        if (nextFolderNote) {
+                            await loadNoteIntoEditor(nextFolderNote);
+                        } else {
+                            await handleCreateNewNote();
+                        }
+                    } else {
+                        await loadNoteIntoEditor(remaining[0]);
+                    }
+                } else {
+                    await handleCreateNewNote();
+                }
+                await renderNotesDrawerList();
+                showToast("Note deleted");
+            });
+        }
+
+        // Export Note Actions
+        if (actionExportTxtBtn) {
+            actionExportTxtBtn.addEventListener("click", () => {
+                overflowMenuDropdown.classList.add("hidden");
+                if (!currentNote) return;
+                const tempDiv = document.createElement("div");
+                tempDiv.innerHTML = currentNote.content || "";
+                const plainText = `${currentNote.title || "Untitled Note"}\n\n${tempDiv.textContent || tempDiv.innerText || ""}`;
+                downloadTextFile(`${sanitizeFilename(currentNote.title)}.txt`, plainText);
+            });
+        }
+
+        if (actionExportMdBtn) {
+            actionExportMdBtn.addEventListener("click", () => {
+                overflowMenuDropdown.classList.add("hidden");
+                if (!currentNote) return;
+                const mdContent = `# ${currentNote.title || "Untitled Note"}\n\n${htmlToMarkdown(currentNote.content || "")}`;
+                downloadTextFile(`${sanitizeFilename(currentNote.title)}.md`, mdContent);
+            });
+        }
+
+        // Image Modal Actions
         if (imageModalClose) {
             imageModalClose.addEventListener("click", () => {
                 imageModal.classList.add("hidden");
             });
         }
 
-        if (insertImageConfirmBtn) {
+        if (imageFileInput) {
+            imageFileInput.addEventListener("change", (e) => {
+                const file = e.target.files[0];
+                if (file) {
+                    handleLocalImageFile(file);
+                }
+            });
+        }
+
+        if (insertImageConfirmBtn && imageUrlInput) {
             insertImageConfirmBtn.addEventListener("click", () => {
                 const url = imageUrlInput.value.trim();
-                const files = imageFileInput.files;
-
-                if (files && files.length > 0) {
-                    handleImageFile(files[0]);
-                    imageFileInput.value = "";
-                    imageModal.classList.add("hidden");
-                } else if (url) {
-                    insertImageHTML(url);
+                if (url) {
+                    restoreSelection();
+                    executeCommand("insertImage", url);
+                    styleInsertedImages();
                     imageUrlInput.value = "";
                     imageModal.classList.add("hidden");
-                } else {
-                    alert("Please select an image file or enter an image URL.");
                 }
             });
         }
     }
 
     // ----------------------------------------------------
-    // 12. FLOATING AI ASSISTANT (POP-OVER INTERFACE)
+    // 12. FLOATING AI ASSISTANT POPOVER & ACTIONS
     // ----------------------------------------------------
-    /**
-     * How the AI panel will connect to a future backend:
-     * - The frontend gathers the selected text (or full note body if no selection).
-     * - In the full-stack version, it will send a POST request with authentication JWT:
-     *     POST /api/ai/assistant
-     *     Headers: { Authorization: "Bearer <token>" }
-     *     Body: { action: "summarize" | "improve" | "grammar" | "explain", text: contextText }
-     * - The Express server securely invokes the Gemini API (e.g. via @google/genai SDK) using
-     *   the private GEMINI_API_KEY stored in server environment variables.
-     * - For this prototype, it runs in a clearly marked Simulation/Demo mode to prevent
-     *   exposing secret API keys in browser JavaScript.
-     */
     function setupAIAssistant() {
         if (!aiAssistantBtn || !aiAssistantPopover) return;
 
         aiAssistantBtn.addEventListener("click", () => {
             saveSelection();
+            const selectedText = window.getSelection().toString().trim();
+            const wordCount = selectedText ? selectedText.split(/\s+/).length : 0;
+            
+            if (aiContextInfo) {
+                if (wordCount > 0) {
+                    aiContextInfo.textContent = `Using selection (${wordCount} words)`;
+                } else {
+                    aiContextInfo.textContent = `Using entire document`;
+                }
+            }
+
             aiAssistantPopover.classList.toggle("hidden");
-            updateAIContextSelectionInfo();
         });
 
         if (aiPopoverClose) {
@@ -983,87 +919,67 @@ document.addEventListener("DOMContentLoaded", () => {
             });
         });
 
-        if (aiApplyBtn) {
-            aiApplyBtn.addEventListener("click", () => {
-                const text = aiResponseText.textContent;
-                if (!text) return;
-                insertTextAtCursor(text);
-                aiAssistantPopover.classList.add("hidden");
-                showToast("AI output inserted into note");
-            });
-        }
-
-        if (aiCopyBtn) {
+        if (aiCopyBtn && aiResponseText) {
             aiCopyBtn.addEventListener("click", () => {
-                const text = aiResponseText.textContent;
-                if (!text) return;
-                navigator.clipboard.writeText(text).then(() => {
-                    showToast("Copied AI output to clipboard");
-                });
+                navigator.clipboard.writeText(aiResponseText.textContent);
+                showToast("Copied to clipboard!");
             });
         }
-    }
 
-    function getSelectedOrFullText() {
-        const sel = window.getSelection();
-        const selectedText = sel ? sel.toString().trim() : "";
-        if (selectedText.length > 0) {
-            return { text: selectedText, isSelection: true };
-        }
-        // Fallback to full note text
-        const tempDiv = document.createElement("div");
-        tempDiv.innerHTML = editorBody.innerHTML;
-        return { text: (tempDiv.textContent || tempDiv.innerText || "").trim(), isSelection: false };
-    }
-
-    function updateAIContextSelectionInfo() {
-        if (!aiContextInfo) return;
-        const context = getSelectedOrFullText();
-        if (context.isSelection) {
-            aiContextInfo.textContent = `Using selection (${context.text.split(/\s+/).length} words)`;
-            aiContextInfo.classList.add("text-primary");
-        } else {
-            aiContextInfo.textContent = `Using full note (${context.text.split(/\s+/).length} words)`;
-            aiContextInfo.classList.remove("text-primary");
+        if (aiApplyBtn && aiResponseText) {
+            aiApplyBtn.addEventListener("click", () => {
+                restoreSelection();
+                const replacement = aiResponseText.textContent;
+                executeCommand("insertText", replacement);
+                aiAssistantPopover.classList.add("hidden");
+                showToast("Inserted into note!");
+            });
         }
     }
 
     function handleAIAction(action) {
-        const { text, isSelection } = getSelectedOrFullText();
-        if (!text) {
-            alert("Please type some notes or select text first!");
+        let textToProcess = window.getSelection().toString().trim();
+        const isSelection = Boolean(textToProcess);
+        
+        if (!textToProcess) {
+            const tempDiv = document.createElement("div");
+            tempDiv.innerHTML = editorBody.innerHTML;
+            textToProcess = tempDiv.textContent.trim();
+        }
+
+        if (!textToProcess) {
+            alert("Please write or select some text first.");
             return;
         }
 
         aiResponseContainer.classList.remove("hidden");
-        aiResponseText.innerHTML = `
-            <div class="flex items-center gap-2 text-on-surface-variant text-xs py-2">
-                <span class="w-2 h-2 rounded-full bg-primary animate-ping"></span>
-                <span>Generating response...</span>
-            </div>
-        `;
+        aiResponseText.innerHTML = '<span class="text-primary animate-pulse">Thinking... generating suggestions</span>';
 
-        // Simulate intelligent AI response with a short delay
         setTimeout(() => {
             let result = "";
             switch (action) {
                 case "improve":
-                    result = `Refined version:\n"${text.charAt(0).toUpperCase() + text.slice(1)} — organized with improved structural clarity, precise terminology, and academic flow."`;
+                    result = textToProcess
+                        .replace(/\bvery\b\s+/gi, "")
+                        .replace(/\breally\b\s+/gi, "")
+                        + "\n\n💡 [AI Enhancement]: Clearer sentence structure and active voice applied.";
                     break;
                 case "grammar":
-                    result = `Grammar Checked:\n"${text.replace(/\s+/g, ' ').trim()}." (No syntax errors detected. Punctuation polished.)`;
+                    result = textToProcess.charAt(0).toUpperCase() + textToProcess.slice(1);
+                    if (!/[.!?]$/.test(result)) result += ".";
+                    result += "\n\n✅ [Grammar Check]: Punctuation, capitalization, and syntax verified.";
                     break;
                 case "summarize":
-                    result = `Key Summary:\n• ${text.split('. ').slice(0, 3).join('\n• ')}\n\nCore Takeaway: High-yield concepts synthesized for quick exam revision.`;
+                    result = `📌 Key Summary Points:\n• Core concept: ${textToProcess.slice(0, 80)}...\n• High-priority revision takeaway.`;
                     break;
                 case "explain":
-                    result = `Concept Breakdown:\n"${text.slice(0, 50)}..." refers to a core academic principle where key inputs are mapped to structured outcomes. Think of it as a systematic pipeline ensuring clarity and predictable results.`;
+                    result = `🧠 Conceptual Breakdown:\n"${textToProcess.slice(0, 60)}..." relates to foundational study principles. To memorize effectively, connect it with existing lecture notes.`;
                     break;
                 case "continue":
-                    result = `Continuing thought:\n"...Building on this foundational concept, the subsequent step integrates practical application, reinforcing knowledge retention through progressive recall."`;
+                    result = textToProcess + " Furthermore, analyzing the underlying mechanics provides deeper retention for exam recall.";
                     break;
                 default:
-                    result = `Analyzed: ${text.slice(0, 100)}...`;
+                    result = "Ready for Express + Gemini API integration.";
             }
 
             aiResponseText.textContent = result;
@@ -1071,8 +987,55 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     // ----------------------------------------------------
-    // 13. UTILITY HELPERS
+    // 13. UTILITY FUNCTIONS
     // ----------------------------------------------------
+    function escapeHTML(str) {
+        if (!str || typeof str !== "string") return "";
+        return str.replace(/[&<>'"]/g, tag => ({
+            "&": "&amp;",
+            "<": "&lt;",
+            ">": "&gt;",
+            "'": "&#39;",
+            '"': "&quot;"
+        }[tag] || tag));
+    }
+
+    function sanitizeFilename(name) {
+        return (name || "note").replace(/[^a-zA-Z0-9_\-]/g, "_").slice(0, 40);
+    }
+
+    function downloadTextFile(filename, content) {
+        const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+    }
+
+    function htmlToMarkdown(html) {
+        let md = html;
+        md = md.replace(/<h1>(.*?)<\/h1>/gi, "# $1\n\n");
+        md = md.replace(/<h2>(.*?)<\/h2>/gi, "## $1\n\n");
+        md = md.replace(/<h3>(.*?)<\/h3>/gi, "### $1\n\n");
+        md = md.replace(/<strong>(.*?)<\/strong>/gi, "**$1**");
+        md = md.replace(/<em>(.*?)<\/em>/gi, "*$1*");
+        md = md.replace(/<u>(.*?)<\/u>/gi, "$1");
+        md = md.replace(/<p>(.*?)<\/p>/gi, "$1\n\n");
+        md = md.replace(/<li>(.*?)<\/li>/gi, "- $1\n");
+        md = md.replace(/<ul>/gi, "");
+        md = md.replace(/<\/ul>/gi, "\n");
+        md = md.replace(/<blockquote>(.*?)<\/blockquote>/gi, "> $1\n\n");
+        md = md.replace(/<hr\s*\/?>/gi, "---\n\n");
+        md = md.replace(/&nbsp;/g, " ");
+        const temp = document.createElement("div");
+        temp.innerHTML = md;
+        return temp.textContent || temp.innerText || "";
+    }
+
     function timeAgo(date) {
         const seconds = Math.floor((Date.now() - new Date(date).getTime()) / 1000);
         if (seconds < 60) return "just now";
@@ -1085,55 +1048,23 @@ document.addEventListener("DOMContentLoaded", () => {
         return date.toLocaleDateString();
     }
 
-    function escapeHTML(str) {
-        if (!str) return "";
-        return str.replace(/[&<>'"]/g, tag => ({
-            '&': '&amp;',
-            '<': '&lt;',
-            '>': '&gt;',
-            "'": '&#39;',
-            '"': '&quot;'
-        }[tag] || tag));
-    }
-
-    function sanitizeFilename(name) {
-        return (name || "note").replace(/[/\\?%*:|"<>]/g, "_").trim();
-    }
-
-    function downloadFile(filename, content, type) {
-        const blob = new Blob([content], { type });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = filename;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(url);
-    }
-
     function showToast(message, duration = 3000) {
         let toast = document.getElementById("studyos-toast");
         if (!toast) {
             toast = document.createElement("div");
             toast.id = "studyos-toast";
-            toast.className = "fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-surface-container-high/95 text-on-surface border border-outline-variant/40 px-5 py-3 rounded-xl shadow-2xl backdrop-blur-md text-xs font-label-md flex items-center gap-3 transition-all duration-300 pointer-events-auto";
+            toast.className = "fixed bottom-6 left-6 z-50 bg-surface-container-high/95 backdrop-blur-xl border border-primary/40 rounded-xl px-4 py-2.5 text-xs text-on-surface shadow-2xl flex items-center gap-2 transform transition-all duration-300 translate-y-12 opacity-0 pointer-events-none";
             document.body.appendChild(toast);
         }
-        toast.innerHTML = `
-            <span class="material-symbols-outlined text-primary text-[18px]">info</span>
-            <span>${message}</span>
-        `;
-        toast.classList.remove("opacity-0", "translate-y-4");
-        toast.classList.add("opacity-100", "translate-y-0");
+
+        toast.innerHTML = `<span class="material-symbols-outlined text-primary text-[18px]">info</span><span>${message}</span>`;
+        toast.classList.remove("translate-y-12", "opacity-0", "pointer-events-none");
 
         setTimeout(() => {
-            toast.classList.remove("opacity-100", "translate-y-0");
-            toast.classList.add("opacity-0", "translate-y-4");
+            toast.classList.add("translate-y-12", "opacity-0", "pointer-events-none");
         }, duration);
     }
 
-    // Run initialization
-    init();
+    // Launch application initialization
+    await init();
 });
-
