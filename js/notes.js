@@ -115,6 +115,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     // 3. APPLICATION STATE
     // ----------------------------------------------------
     let currentNote = null;
+    let navigationFolderId = null; // Explicit originating folder context (null = Library / Smart Notes)
     let autoSaveTimeout = null;
     let isSaving = false;
     let hasUnsavedChanges = false;
@@ -128,27 +129,42 @@ document.addEventListener("DOMContentLoaded", async () => {
         const requestedNoteId = urlParams.get("id");
         const requestedFolderId = urlParams.get("folderId");
 
+        // Validate requestedFolderId against existing user folders
+        const userFolders = await window.NotesService.getFolders();
+        const matchedFolder = requestedFolderId ? userFolders.find(f => f.id === requestedFolderId) : null;
+        navigationFolderId = matchedFolder ? matchedFolder.id : null;
+
         const allNotes = await window.NotesService.getAllNotes();
 
         if (requestedNoteId) {
             currentNote = await window.NotesService.getNoteById(requestedNoteId);
         }
 
-        // If no note found with requested ID, pick first note or create one
+        // If no note found with requested ID, pick first note in folder/library or create one
         if (!currentNote) {
-            if (allNotes.length > 0) {
-                // If folderId is specified, try to find a note in that folder
-                if (requestedFolderId) {
-                    currentNote = allNotes.find(n => n.folderId === requestedFolderId) || allNotes[0];
+            if (navigationFolderId) {
+                // Folder context: find existing note in this folder, or create new note in this folder
+                const folderNote = allNotes.find(n => n.folderId === navigationFolderId);
+                if (folderNote) {
+                    currentNote = folderNote;
                 } else {
-                    currentNote = allNotes[0];
+                    currentNote = await window.NotesService.createNote({
+                        title: "Untitled Note",
+                        content: "<p></p>",
+                        folderId: navigationFolderId
+                    });
                 }
             } else {
-                currentNote = await window.NotesService.createNote({
-                    title: "Untitled Note",
-                    content: "<p></p>",
-                    folderId: requestedFolderId || null
-                });
+                // Library / Smart Notes context: restore last-edited note or create unfiled note
+                if (allNotes.length > 0) {
+                    currentNote = allNotes[0];
+                } else {
+                    currentNote = await window.NotesService.createNote({
+                        title: "Untitled Note",
+                        content: "<p></p>",
+                        folderId: null
+                    });
+                }
             }
         }
 
@@ -173,7 +189,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         noteTitleInput.value = note.title || "";
         editorBody.innerHTML = note.content || "<p></p>";
 
-        // Update Breadcrumb
+        // Update Breadcrumb & Close link
         await updateBreadcrumbs();
 
         // Update timestamp & status
@@ -187,10 +203,10 @@ document.addEventListener("DOMContentLoaded", async () => {
     async function updateBreadcrumbs() {
         if (!currentNote) return;
 
-        // Folder name
-        if (currentNote.folderId) {
+        // Originating folder navigation context takes precedence
+        if (navigationFolderId) {
             const folders = await window.NotesService.getFolders();
-            const folder = folders.find(f => f.id === currentNote.folderId);
+            const folder = folders.find(f => f.id === navigationFolderId);
             if (folder) {
                 // When opened inside a folder context, breadcrumb returns to folder-notes.html
                 breadcrumbFolderEl.innerHTML = `
@@ -200,9 +216,12 @@ document.addEventListener("DOMContentLoaded", async () => {
                     </a>
                 `;
             } else {
-                breadcrumbFolderEl.textContent = "Unfiled";
+                breadcrumbFolderEl.innerHTML = `
+                    <a href="library.html" class="hover:text-primary transition-colors">Library</a>
+                `;
             }
         } else {
+            // Library / Smart Notes context returns to Library
             breadcrumbFolderEl.innerHTML = `
                 <a href="library.html" class="hover:text-primary transition-colors">Library</a>
             `;
@@ -210,6 +229,18 @@ document.addEventListener("DOMContentLoaded", async () => {
 
         // Note title in breadcrumb
         breadcrumbNoteEl.textContent = currentNote.title || "Untitled Note";
+
+        // Keep close button aligned with navigation context
+        const closeEditorBtn = document.querySelector('a[title*="Back to"]');
+        if (closeEditorBtn) {
+            if (navigationFolderId) {
+                closeEditorBtn.href = `folder-notes.html?id=${encodeURIComponent(navigationFolderId)}`;
+                closeEditorBtn.title = "Back to Folder Notes";
+            } else {
+                closeEditorBtn.href = "library.html";
+                closeEditorBtn.title = "Back to Library";
+            }
+        }
     }
 
     function updateLastEditedLabel(isoDateStr) {
@@ -510,10 +541,12 @@ document.addEventListener("DOMContentLoaded", async () => {
     // ----------------------------------------------------
     async function renderNotesDrawerList() {
         if (!notesListContainer) return;
-        const allNotes = await window.NotesService.getAllNotes();
+        const drawerNotes = navigationFolderId
+            ? await window.NotesService.getNotesByFolder(navigationFolderId)
+            : await window.NotesService.getAllNotes();
         const searchQuery = searchNotesInput ? searchNotesInput.value.toLowerCase().trim() : "";
 
-        const filtered = allNotes.filter(note => {
+        const filtered = drawerNotes.filter(note => {
             const titleMatch = (note.title || "").toLowerCase().includes(searchQuery);
             const contentMatch = (note.content || "").toLowerCase().includes(searchQuery);
             return titleMatch || contentMatch;
@@ -603,7 +636,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         const newNote = await window.NotesService.createNote({
             title: "Untitled Note",
             content: "<p></p>",
-            folderId: currentNote ? currentNote.folderId : null
+            folderId: navigationFolderId || null
         });
 
         await loadNoteIntoEditor(newNote);
@@ -782,7 +815,16 @@ document.addEventListener("DOMContentLoaded", async () => {
 
                 const remaining = await window.NotesService.getAllNotes();
                 if (remaining.length > 0) {
-                    await loadNoteIntoEditor(remaining[0]);
+                    if (navigationFolderId) {
+                        const nextFolderNote = remaining.find(n => n.folderId === navigationFolderId);
+                        if (nextFolderNote) {
+                            await loadNoteIntoEditor(nextFolderNote);
+                        } else {
+                            await handleCreateNewNote();
+                        }
+                    } else {
+                        await loadNoteIntoEditor(remaining[0]);
+                    }
                 } else {
                     await handleCreateNewNote();
                 }
