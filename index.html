@@ -482,6 +482,17 @@
         .preview-panel { display: none; }
         .preview-panel.active { display: block; }
     </style>
+    <script>
+        // Redirect to dashboard if already authenticated
+        fetch('/api/auth/me', { credentials: 'same-origin', cache: 'no-store' })
+            .then(res => res.json())
+            .then(data => {
+                if (data.authenticated && data.user) {
+                    window.location.replace('dashboard.html');
+                }
+            })
+            .catch(() => {});
+    </script>
 </head>
 
 <body>

@@ -1,92 +1,162 @@
-let signup_name=document.getElementById("signup-name");
-let signup_email=document.getElementById("signup-email");
-let signup_username=document.getElementById("signup-username");
-let signup_password=document.getElementById("signup-password");
-let signup_confirm=document.getElementById("signup-confirm");
-let btn_signup=document.getElementById("btn-signup");
-let signup_error=document.getElementById("signup-error");
-// --  regex--
-const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const passwordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,}$/;
-const usernameRegex = /^[a-zA-Z0-9_]{3,20}$/;
-// -- obj of obj for storing values of users--
-const users = JSON.parse(localStorage.getItem("users")) || {};
+/**
+ * StudyOS - Login & Signup Client Controller
+ * Connects login/signup forms to the Express backend (/api/auth)
+ */
 
-console.log(users);
-btn_signup.addEventListener("click",()=>{
-    
-    const email = signup_email.value.trim().toLowerCase();
-    const username = signup_username.value.trim().toLowerCase();
+document.addEventListener("DOMContentLoaded", () => {
+  // --- SIGNUP LOGIC ---
+  const signupName = document.getElementById("signup-name");
+  const signupEmail = document.getElementById("signup-email");
+  const signupUsername = document.getElementById("signup-username");
+  const signupPassword = document.getElementById("signup-password");
+  const signupConfirm = document.getElementById("signup-confirm");
+  const btnSignup = document.getElementById("btn-signup");
+  const signupError = document.getElementById("signup-error");
 
-    if(signup_name.value.trim()=="" || email=="" || username=="" || signup_password.value=="" || signup_confirm.value==""){
-        signup_error.textContent = "All fields are required";
-        signup_error.classList.remove("hidden");
-    }else if (!emailRegex.test(email)) {
-        signup_error.textContent = "Enter a valid email address";
-        signup_error.classList.remove("hidden");
-    }else if (!usernameRegex.test(username)) {
-        signup_error.textContent = "Username must be 3-20 characters using only letters, numbers, or underscores";
-        signup_error.classList.remove("hidden");
-    }else if(email in users || Object.values(users).some(user => user.username === username)){
-        signup_error.textContent = "Email already exists";
-        signup_error.classList.remove("hidden");
-    }else if(!passwordRegex.test(signup_password.value)){
-        signup_error.textContent = "Password must be at least 8 characters long and contain at least one uppercase letter, one lowercase letter, one number, and one special character";
-        signup_error.classList.remove("hidden");
-    }else if(signup_password.value!==signup_confirm.value){
-        signup_error.textContent = "Passwords do not match";
-        signup_error.classList.remove("hidden");
-    }else{
-        users[email] = {
-            name: signup_name.value.trim(),
-            username: username,
-            email: email,
-            password: signup_password.value
-        };
-        signup_error.classList.add("hidden");
-        localStorage.setItem("users", JSON.stringify(users));
-        alert("Account created successfully!");
-        signup_name.value = "";
-        signup_email.value = "";
-        signup_username.value = "";
-        signup_password.value = "";
-        signup_confirm.value = "";
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  const usernameRegex = /^[a-zA-Z0-9_]{3,20}$/;
+  const passwordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,}$/;
+
+  function showSignupError(msg) {
+    if (signupError) {
+      signupError.textContent = msg;
+      signupError.style.display = "block";
+      signupError.classList.remove("hidden");
     }
-     
-})
+  }
 
+  function clearSignupError() {
+    if (signupError) {
+      signupError.style.display = "none";
+      signupError.classList.add("hidden");
+    }
+  }
 
-// -- login page--
-let login_email=document.getElementById("email");
-let login_password=document.getElementById("password");
-let btn_login=document.getElementById("btn-login");
-let login_error=document.getElementById("login-error");
+  if (btnSignup) {
+    btnSignup.addEventListener("click", async () => {
+      clearSignupError();
 
-btn_login.addEventListener("click",()=>{
-    const identifier = login_email.value.trim().toLowerCase();
-    const user = users[identifier] || Object.values(users).find(
-        storedUser => storedUser.username === identifier
-    );
+      const name = signupName ? signupName.value.trim() : "";
+      const email = signupEmail ? signupEmail.value.trim().toLowerCase() : "";
+      const username = signupUsername ? signupUsername.value.trim().toLowerCase() : "";
+      const password = signupPassword ? signupPassword.value : "";
+      const confirm = signupConfirm ? signupConfirm.value : "";
 
-    if (!identifier || !login_password.value) {
-        login_error.textContent = "Email/username and password are required";
-        login_error.classList.remove("hidden");
-    } else if (!user || user.password !== login_password.value) {
-        login_error.textContent = "Invalid email/username or password";
-        login_error.classList.remove("hidden");
-    } else {
-        login_error.classList.add("hidden");
-        localStorage.setItem("currentUser", JSON.stringify({
-            name: user.name,
-            username: user.username,
-            email: user.email
-        }));
-        // alert(`Welcome, ${user.name}!`);
-        login_email.value = "";
-        login_password.value = "";
+      if (!name || !email || !username || !password || !confirm) {
+        return showSignupError("All fields are required.");
+      }
+      if (!emailRegex.test(email)) {
+        return showSignupError("Please enter a valid email address.");
+      }
+      if (!usernameRegex.test(username)) {
+        return showSignupError("Username must be 3–20 characters using only letters, numbers, or underscores.");
+      }
+      if (!passwordRegex.test(password)) {
+        return showSignupError("Password must be at least 8 characters with uppercase, lowercase, a number, and a special character (@$!%*?&).");
+      }
+      if (password !== confirm) {
+        return showSignupError("Passwords do not match.");
+      }
+
+      btnSignup.disabled = true;
+      const originalText = btnSignup.innerHTML;
+      btnSignup.innerHTML = 'Creating account... <span class="material-symbols-outlined text-[18px]">sync</span>';
+
+      try {
+        const response = await fetch("/api/auth/signup", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: {
+            "Content-Type": "application/json",
+            "Accept": "application/json"
+          },
+          body: JSON.stringify({ name, email, username, password, confirmPassword: confirm })
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          showSignupError(data.message || "Signup failed. Please try again.");
+          btnSignup.disabled = false;
+          btnSignup.innerHTML = originalText;
+          return;
+        }
+
+        localStorage.setItem("currentUser", JSON.stringify(data.user));
         window.location.href = "dashboard.html";
+      } catch (err) {
+        console.error("Signup error:", err);
+        showSignupError("Could not connect to the authentication server. Please ensure the backend is running.");
+        btnSignup.disabled = false;
+        btnSignup.innerHTML = originalText;
+      }
+    });
+  }
+
+  // --- LOGIN LOGIC ---
+  const loginEmail = document.getElementById("email");
+  const loginPassword = document.getElementById("password");
+  const btnLogin = document.getElementById("btn-login");
+  const loginError = document.getElementById("login-error");
+
+  function showLoginError(msg) {
+    if (loginError) {
+      loginError.textContent = msg;
+      loginError.style.display = "block";
+      loginError.classList.remove("hidden");
     }
-    
+  }
+
+  function clearLoginError() {
+    if (loginError) {
+      loginError.style.display = "none";
+      loginError.classList.add("hidden");
+    }
+  }
+
+  if (btnLogin) {
+    btnLogin.addEventListener("click", async () => {
+      clearLoginError();
+
+      const identifier = loginEmail ? loginEmail.value.trim() : "";
+      const password = loginPassword ? loginPassword.value : "";
+
+      if (!identifier || !password) {
+        return showLoginError("Email/username and password are required.");
+      }
+
+      btnLogin.disabled = true;
+      const originalText = btnLogin.innerHTML;
+      btnLogin.innerHTML = 'Logging in... <span class="material-symbols-outlined text-[18px]">sync</span>';
+
+      try {
+        const response = await fetch("/api/auth/login", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: {
+            "Content-Type": "application/json",
+            "Accept": "application/json"
+          },
+          body: JSON.stringify({ identifier, password })
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          showLoginError(data.message || "Incorrect email/username or password. Please try again.");
+          btnLogin.disabled = false;
+          btnLogin.innerHTML = originalText;
+          return;
+        }
+
+        localStorage.setItem("currentUser", JSON.stringify(data.user));
+        window.location.href = "dashboard.html";
+      } catch (err) {
+        console.error("Login error:", err);
+        showLoginError("Could not connect to the authentication server. Please ensure the backend is running.");
+        btnLogin.disabled = false;
+        btnLogin.innerHTML = originalText;
+      }
+    });
+  }
 });
-
-
