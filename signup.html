@@ -84,38 +84,68 @@
 
         /* Form controls */
         .form-input {
-            width: 100%;
-            background: rgba(34, 42, 61, 0.7);
-            border: 1px solid rgba(67, 70, 86, 0.5);
-            border-radius: 10px;
-            padding: 12px 16px;
-            font-family: 'Inter', sans-serif;
-            font-size: 15px;
-            color: #0d0d10;
-            outline: none;
-            transition: border-color 0.25s ease, box-shadow 0.25s ease;
+            width: 100% !important;
+            background: #ffffff !important;
+            background-color: #ffffff !important;
+            border: 1.5px solid #cbd5e1 !important;
+            border-radius: 10px !important;
+            padding: 13px 16px !important;
+            font-family: 'Inter', sans-serif !important;
+            font-size: 15px !important;
+            color: #000000 !important;
+            -webkit-text-fill-color: #000000 !important;
+            outline: none !important;
+            box-sizing: border-box !important;
+            transition: border-color 0.25s ease, box-shadow 0.25s ease !important;
         }
-        .form-input::placeholder { color: #8e90a2; }
+        .form-input::placeholder {
+            color: #64748b !important;
+            -webkit-text-fill-color: #64748b !important;
+        }
         .form-input:focus {
-            border-color: rgba(46, 91, 255, 0.7);
-            box-shadow: 0 0 0 3px rgba(46, 91, 255, 0.15);
+            border-color: #2e5bff !important;
+            box-shadow: 0 0 0 3px rgba(46, 91, 255, 0.2) !important;
         }
         .form-input.invalid {
-            border-color: rgba(255, 180, 171, 0.6);
-            box-shadow: 0 0 0 3px rgba(255, 180, 171, 0.1);
+            border-color: #ef4444 !important;
+            box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.15) !important;
+        }
+        .form-input:-webkit-autofill,
+        .form-input:-webkit-autofill:hover, 
+        .form-input:-webkit-autofill:focus {
+            -webkit-text-fill-color: #000000 !important;
+            -webkit-box-shadow: 0 0 0px 1000px #ffffff inset !important;
+        }
+        input::-ms-reveal, input::-ms-clear {
+            display: none !important;
         }
 
-        .pw-wrapper { position: relative; }
+        .pw-wrapper {
+            position: relative;
+            width: 100%;
+        }
         .pw-toggle {
             position: absolute;
-            right: 14px; top: 50%;
+            right: 12px;
+            top: 50%;
             transform: translateY(-50%);
-            background: none; border: none;
-            cursor: pointer; color: #8e90a2;
-            padding: 4px; transition: color 0.2s;
-            display: flex; align-items: center;
+            background: transparent !important;
+            border: none !important;
+            cursor: pointer;
+            color: #475569 !important;
+            padding: 6px;
+            z-index: 20;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: color 0.2s ease;
         }
-        .pw-toggle:hover { color: #c4c5d9; }
+        .pw-toggle:hover {
+            color: #000000 !important;
+        }
+        .pw-toggle span {
+            pointer-events: none;
+        }
 
         .btn-primary {
             width: 100%;
@@ -164,7 +194,7 @@
         }
 
         @media (prefers-reduced-motion: no-preference) {
-            .fade-up { opacity:0; transform:translateY(20px); transition:opacity 0.7s cubic-bezier(0.16,1,0.3,1),transform 0.7s cubic-bezier(0.16,1,0.3,1); }
+            .fade-up { opacity: 1; transform: translateY(0); transition: opacity 0.4s ease, transform 0.4s ease; }
             .fade-up.go { opacity:1; transform:translateY(0); }
         }
         @media (prefers-reduced-motion: reduce) {
@@ -311,39 +341,66 @@
 
             <!-- Disclaimer -->
             <p style="font-family:'Inter',sans-serif;font-size:12px;color:#8e90a2;text-align:center;margin-top:28px;line-height:1.6;">
-                Authentication is currently handled locally via localStorage. Backend integration coming soon.
+                Protected with encrypted sessions & MongoDB Atlas backend.
             </p>
         </div>
     </div>
 
     <script>
+        // Redirect to dashboard if already authenticated
+        fetch('/api/auth/me', { credentials: 'same-origin', cache: 'no-store' })
+            .then(res => res.json())
+            .then(data => {
+                if (data.authenticated && data.user) {
+                    localStorage.setItem('currentUser', JSON.stringify(data.user));
+                    window.location.replace('dashboard.html');
+                }
+            })
+            .catch(() => {});
+
         // ===== ENTRANCE ANIMATION =====
-        window.addEventListener('DOMContentLoaded', () => {
+        function initFadeUp() {
             const els = document.querySelectorAll('.fade-up');
-            setTimeout(() => els.forEach(el => el.classList.add('go')), 60);
-        });
+            els.forEach(el => el.classList.add('go'));
+        }
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', initFadeUp);
+        } else {
+            initFadeUp();
+        }
 
         // ===== PASSWORD TOGGLE =====
         function togglePw(inputId, btn) {
             const input = document.getElementById(inputId);
-            const icon = btn.querySelector('.material-symbols-outlined');
+            if (!input) return;
+            const icon = btn.querySelector('.material-symbols-outlined') || btn.querySelector('span');
             if (input.type === 'password') {
                 input.type = 'text';
-                icon.textContent = 'visibility_off';
+                if (icon) icon.textContent = 'visibility_off';
                 btn.setAttribute('aria-label', 'Hide password');
             } else {
                 input.type = 'password';
-                icon.textContent = 'visibility';
+                if (icon) icon.textContent = 'visibility';
                 btn.setAttribute('aria-label', 'Show password');
             }
         }
+        window.togglePw = togglePw;
+
+        // ===== VALIDATION REGEXES =====
+        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+        const usernameRegex = /^[a-zA-Z0-9_]{3,20}$/;
+        // Flexible special characters allowed (any non-alphanumeric character)
+        const passwordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^a-zA-Z\d\s]).{8,}$/;
 
         // ===== PASSWORD STRENGTH =====
-        const passwordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,}$/;
-
         function updateStrength(val) {
-            const bars = [document.getElementById('sb1'), document.getElementById('sb2'), document.getElementById('sb3'), document.getElementById('sb4')];
-            bars.forEach(b => b.className = 'pw-strength-bar');
+            const bars = [
+                document.getElementById('sb1'),
+                document.getElementById('sb2'),
+                document.getElementById('sb3'),
+                document.getElementById('sb4')
+            ];
+            bars.forEach(b => { if (b) b.className = 'pw-strength-bar'; });
 
             if (!val) return;
 
@@ -351,29 +408,50 @@
             if (val.length >= 8) score++;
             if (/[A-Z]/.test(val) && /[a-z]/.test(val)) score++;
             if (/\d/.test(val)) score++;
-            if (/[@$!%*?&]/.test(val)) score++;
+            if (/[^a-zA-Z\d\s]/.test(val)) score++;
 
             const cls = score <= 1 ? 'weak' : score <= 2 ? 'medium' : 'strong';
-            for (let i = 0; i < score; i++) bars[i].classList.add(cls);
+            for (let i = 0; i < score; i++) {
+                if (bars[i]) bars[i].classList.add(cls);
+            }
+        }
+        window.updateStrength = updateStrength;
+
+        // ===== SIGNUP SUBMISSION =====
+        const errorEl = document.getElementById('signup-error');
+        const signupBtn = document.getElementById('btn-signup');
+
+        function showError(msg) {
+            if (errorEl) {
+                errorEl.textContent = msg;
+                errorEl.style.display = 'block';
+                errorEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            } else {
+                alert(msg);
+            }
         }
 
-        // ===== AUTH LOGIC =====
-        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-        const usernameRegex = /^[a-zA-Z0-9_]{3,20}$/;
-        const users = JSON.parse(localStorage.getItem('users')) || {};
+        function clearError() {
+            if (errorEl) {
+                errorEl.style.display = 'none';
+                errorEl.textContent = '';
+            }
+        }
 
-        const errorEl = document.getElementById('signup-error');
-        function showError(msg) { errorEl.textContent = msg; errorEl.style.display = 'block'; }
-        function clearError() { errorEl.style.display = 'none'; }
-
-        document.getElementById('btn-signup').addEventListener('click', () => {
+        async function handleSignup() {
             clearError();
 
-            const name = document.getElementById('signup-name').value.trim();
-            const email = document.getElementById('signup-email').value.trim().toLowerCase();
-            const username = document.getElementById('signup-username').value.trim().toLowerCase();
-            const password = document.getElementById('signup-password').value;
-            const confirm = document.getElementById('signup-confirm').value;
+            const nameInput = document.getElementById('signup-name');
+            const emailInput = document.getElementById('signup-email');
+            const usernameInput = document.getElementById('signup-username');
+            const passwordInput = document.getElementById('signup-password');
+            const confirmInput = document.getElementById('signup-confirm');
+
+            const name = nameInput ? nameInput.value.trim() : '';
+            const email = emailInput ? emailInput.value.trim().toLowerCase() : '';
+            const username = usernameInput ? usernameInput.value.trim().toLowerCase() : '';
+            const password = passwordInput ? passwordInput.value : '';
+            const confirm = confirmInput ? confirmInput.value : '';
 
             if (!name || !email || !username || !password || !confirm) {
                 return showError('All fields are required.');
@@ -384,35 +462,65 @@
             if (!usernameRegex.test(username)) {
                 return showError('Username must be 3–20 characters using only letters, numbers, or underscores.');
             }
-            if (users[email] || Object.values(users).some(u => u.username === username)) {
-                return showError('An account with this email or username already exists.');
-            }
             if (!passwordRegex.test(password)) {
-                return showError('Password must be at least 8 characters with uppercase, lowercase, a number, and a special character (@$!%*?&).');
+                return showError('Password must be at least 8 characters with uppercase, lowercase, a number, and a special character.');
             }
             if (password !== confirm) {
                 return showError('Passwords do not match.');
             }
 
-            // Save user
-            users[email] = { name, username, email, password };
-            localStorage.setItem('users', JSON.stringify(users));
+            signupBtn.disabled = true;
+            const originalContent = signupBtn.innerHTML;
+            signupBtn.innerHTML = 'Creating account... <span class="material-symbols-outlined" style="font-size:18px;">sync</span>';
 
-            // Auto-login
-            localStorage.setItem('currentUser', JSON.stringify({ name, username, email }));
+            try {
+                const response = await fetch('/api/auth/signup', {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json'
+                    },
+                    body: JSON.stringify({ name, email, username, password, confirmPassword: confirm })
+                });
 
-            // Redirect to dashboard
-            window.location.href = 'dashboard.html';
-        });
+                const data = await response.json();
 
-        // Submit on Enter
-        document.getElementById('form-signup').addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') document.getElementById('btn-signup').click();
-        });
+                if (!response.ok) {
+                    showError(data.message || 'Signup failed. Please try again.');
+                    signupBtn.disabled = false;
+                    signupBtn.innerHTML = originalContent;
+                    return;
+                }
 
-        // Redirect if already logged in
-        if (JSON.parse(localStorage.getItem('currentUser'))) {
-            window.location.href = 'dashboard.html';
+                localStorage.setItem('currentUser', JSON.stringify(data.user));
+                signupBtn.innerHTML = 'Account created! Redirecting...';
+                window.location.href = 'dashboard.html';
+            } catch (err) {
+                console.error('Signup error:', err);
+                showError('Could not connect to the authentication server. Please ensure the backend is running.');
+                signupBtn.disabled = false;
+                signupBtn.innerHTML = originalContent;
+            }
+        }
+
+        if (signupBtn) {
+            signupBtn.addEventListener('click', handleSignup);
+        }
+
+        // Form submit on Enter
+        const formSignup = document.getElementById('form-signup');
+        if (formSignup) {
+            formSignup.addEventListener('submit', (e) => {
+                e.preventDefault();
+                handleSignup();
+            });
+            formSignup.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleSignup();
+                }
+            });
         }
     </script>
 </body>

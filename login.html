@@ -94,46 +94,68 @@
 
         /* Form controls */
         .form-input {
-            width: 100%;
-            background: rgba(34, 42, 61, 0.7);
-            border: 1px solid rgba(67, 70, 86, 0.5);
-            border-radius: 10px;
-            padding: 13px 16px;
-            font-family: 'Inter', sans-serif;
-            font-size: 15px;
-            color: #080a0f;
-            outline: none;
-            transition: border-color 0.25s ease, box-shadow 0.25s ease;
-            box-sizing: border-box;
+            width: 100% !important;
+            background: #ffffff !important;
+            background-color: #ffffff !important;
+            border: 1.5px solid #cbd5e1 !important;
+            border-radius: 10px !important;
+            padding: 13px 16px !important;
+            font-family: 'Inter', sans-serif !important;
+            font-size: 15px !important;
+            color: #000000 !important;
+            -webkit-text-fill-color: #000000 !important;
+            outline: none !important;
+            box-sizing: border-box !important;
+            transition: border-color 0.25s ease, box-shadow 0.25s ease !important;
         }
-
-        .form-input::placeholder { color: #182177; }
-
+        .form-input::placeholder {
+            color: #64748b !important;
+            -webkit-text-fill-color: #64748b !important;
+        }
         .form-input:focus {
-            border-color: rgba(46, 91, 255, 0.7);
-            box-shadow: 0 0 0 3px rgba(46, 91, 255, 0.15);
+            border-color: #2e5bff !important;
+            box-shadow: 0 0 0 3px rgba(46, 91, 255, 0.2) !important;
+        }
+        .form-input.invalid {
+            border-color: #ef4444 !important;
+            box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.15) !important;
+        }
+        .form-input:-webkit-autofill,
+        .form-input:-webkit-autofill:hover, 
+        .form-input:-webkit-autofill:focus {
+            -webkit-text-fill-color: #000000 !important;
+            -webkit-box-shadow: 0 0 0px 1000px #ffffff inset !important;
+        }
+        input::-ms-reveal, input::-ms-clear {
+            display: none !important;
         }
 
-        /* Password wrapper */
         .pw-wrapper {
             position: relative;
+            width: 100%;
         }
-
         .pw-toggle {
             position: absolute;
-            right: 14px;
+            right: 12px;
             top: 50%;
             transform: translateY(-50%);
-            background: none;
-            border: none;
+            background: transparent !important;
+            border: none !important;
             cursor: pointer;
-            color: #8e90a2;
-            padding: 4px;
-            transition: color 0.2s ease;
+            color: #475569 !important;
+            padding: 6px;
+            z-index: 20;
             display: flex;
             align-items: center;
+            justify-content: center;
+            transition: color 0.2s ease;
         }
-        .pw-toggle:hover { color: #c4c5d9; }
+        .pw-toggle:hover {
+            color: #000000 !important;
+        }
+        .pw-toggle span {
+            pointer-events: none;
+        }
 
         /* Buttons */
         .btn-primary {
@@ -193,11 +215,7 @@
 
         /* Entrance anim */
         @media (prefers-reduced-motion: no-preference) {
-            .fade-up {
-                opacity: 0;
-                transform: translateY(20px);
-                transition: opacity 0.7s cubic-bezier(0.16,1,0.3,1), transform 0.7s cubic-bezier(0.16,1,0.3,1);
-            }
+            .fade-up { opacity: 1; transform: translateY(0); transition: opacity 0.4s ease, transform 0.4s ease; }
             .fade-up.go { opacity: 1; transform: translateY(0); }
         }
         @media (prefers-reduced-motion: reduce) {
@@ -323,17 +341,22 @@
 
             <!-- Disclaimer -->
             <p style="font-family:'Inter',sans-serif;font-size:12px;color:#8e90a2;text-align:center;margin-top:36px;line-height:1.6;">
-                Authentication is currently handled locally via localStorage. Backend integration coming soon.
+                Protected with encrypted sessions & MongoDB Atlas backend.
             </p>
         </div>
     </div>
 
     <script>
         // ===== ENTRANCE ANIMATIONS =====
-        window.addEventListener('DOMContentLoaded', () => {
+        function initFadeUp() {
             const els = document.querySelectorAll('.fade-up');
-            setTimeout(() => els.forEach(el => el.classList.add('go')), 60);
-        });
+            els.forEach(el => el.classList.add('go'));
+        }
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', initFadeUp);
+        } else {
+            initFadeUp();
+        }
 
         // ===== PASSWORD TOGGLE =====
         function togglePw(inputId, btn) {
@@ -350,11 +373,9 @@
             }
         }
 
-        // ===== AUTH LOGIC (localStorage) =====
-        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-        const users = JSON.parse(localStorage.getItem('users')) || {};
-
+        // ===== BACKEND AUTH LOGIC =====
         const loginErrorEl = document.getElementById('login-error');
+        const loginBtn = document.getElementById('btn-login');
 
         function showError(msg) {
             loginErrorEl.textContent = msg;
@@ -362,29 +383,47 @@
         }
         function clearError() { loginErrorEl.style.display = 'none'; }
 
-        document.getElementById('btn-login').addEventListener('click', () => {
+        loginBtn.addEventListener('click', async () => {
             clearError();
-            const identifier = document.getElementById('email').value.trim().toLowerCase();
+            const identifier = document.getElementById('email').value.trim();
             const password = document.getElementById('password').value;
 
             if (!identifier || !password) {
                 return showError('Email/username and password are required.');
             }
 
-            // Look up by email or username
-            const user = users[identifier] || Object.values(users).find(u => u.username === identifier);
+            loginBtn.disabled = true;
+            const originalText = loginBtn.innerHTML;
+            loginBtn.innerHTML = 'Logging in... <span class="material-symbols-outlined text-[18px]">sync</span>';
 
-            if (!user || user.password !== password) {
-                return showError('Incorrect email/username or password. Please try again.');
+            try {
+                const response = await fetch('/api/auth/login', {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json'
+                    },
+                    body: JSON.stringify({ identifier, password })
+                });
+
+                const data = await response.json();
+
+                if (!response.ok) {
+                    showError(data.message || 'Incorrect email/username or password. Please try again.');
+                    loginBtn.disabled = false;
+                    loginBtn.innerHTML = originalText;
+                    return;
+                }
+
+                localStorage.setItem('currentUser', JSON.stringify(data.user));
+                window.location.href = 'dashboard.html';
+            } catch (err) {
+                console.error('Login error:', err);
+                showError('Could not connect to the authentication server. Please ensure the backend is running.');
+                loginBtn.disabled = false;
+                loginBtn.innerHTML = originalText;
             }
-
-            localStorage.setItem('currentUser', JSON.stringify({
-                name: user.name,
-                username: user.username,
-                email: user.email
-            }));
-
-            window.location.href = 'dashboard.html';
         });
 
         // Submit on Enter
@@ -392,10 +431,16 @@
             if (e.key === 'Enter') document.getElementById('btn-login').click();
         });
 
-        // Redirect if already logged in
-        if (JSON.parse(localStorage.getItem('currentUser'))) {
-            window.location.href = 'dashboard.html';
-        }
+        // Redirect if already logged in via active server session
+        fetch('/api/auth/me', { credentials: 'same-origin' })
+            .then(res => res.json())
+            .then(data => {
+                if (data.authenticated && data.user) {
+                    localStorage.setItem('currentUser', JSON.stringify(data.user));
+                    window.location.href = 'dashboard.html';
+                }
+            })
+            .catch(() => {});
     </script>
 </body>
 
