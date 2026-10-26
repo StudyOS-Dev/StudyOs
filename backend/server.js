@@ -1,4 +1,5 @@
-require("dotenv").config();
+const path = require("path");
+require("dotenv").config({ path: path.join(__dirname, ".env") });
 
 const express = require("express");
 const mongoose = require("mongoose");
@@ -6,7 +7,6 @@ const session = require("express-session");
 const { MongoStore } = require("connect-mongo");
 const rateLimit = require("express-rate-limit");
 const helmet = require("helmet");
-const path = require("path");
 
 const authRoutes = require("./routes/auth");
 
@@ -229,14 +229,24 @@ app.use((err, req, res, next) => {
 // Connect to MongoDB Atlas first, then start listening
 async function startServer() {
   try {
-    await mongoose.connect(process.env.MONGODB_URI);
+    console.log("Connecting to MongoDB Atlas...");
+    await mongoose.connect(process.env.MONGODB_URI, {
+      serverSelectionTimeoutMS: 5000
+    });
     console.log("✅ MongoDB Atlas connected successfully.");
 
     app.listen(PORT, () => {
       console.log(`✅ StudyOS running at http://localhost:${PORT}`);
     });
   } catch (err) {
-    console.error("❌ MongoDB connection failed:", err.message);
+    console.error("\n❌ MongoDB connection failed:", err.message);
+    if (err.message.includes("Could not connect") || err.name === "MongooseServerSelectionError") {
+      console.error("\n👉 SOLUTION: Your current Wi-Fi/IP address is not whitelisted in MongoDB Atlas!");
+      console.error("   1. Log in to https://cloud.mongodb.com");
+      console.error("   2. Under 'Security' on the left, click 'Network Access'");
+      console.error("   3. Click 'Add IP Address' -> Select 'Allow Access From Anywhere' (0.0.0.0/0)");
+      console.error("   4. Click 'Confirm' and wait 30 seconds, then re-run node server.js.\n");
+    }
     process.exit(1);
   }
 }

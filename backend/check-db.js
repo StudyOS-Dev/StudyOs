@@ -1,4 +1,5 @@
-require("dotenv").config();
+const path = require("path");
+require("dotenv").config({ path: path.join(__dirname, ".env") });
 const mongoose = require("mongoose");
 const User = require("./models/User");
 
@@ -14,7 +15,7 @@ async function checkDatabase() {
 
   try {
     console.log("Connecting to MongoDB Atlas...");
-    await mongoose.connect(process.env.MONGODB_URI);
+    await mongoose.connect(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 5000 });
     const db = mongoose.connection.db;
     console.log(`✅ Connected successfully to database: "${mongoose.connection.name}"\n`);
 
