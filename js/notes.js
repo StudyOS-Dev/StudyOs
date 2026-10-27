@@ -16,23 +16,13 @@ document.addEventListener("DOMContentLoaded", async () => {
     'use strict';
 
     // ----------------------------------------------------
-    // 1. AUTHENTICATION & SESSION CHECK
+    // 1. AUTHENTICATION & SESSION STATE
     // ----------------------------------------------------
-    const currentUser = JSON.parse(localStorage.getItem("currentUser"));
-    if (!currentUser) {
-        window.location.href = "login.html";
-        return;
-    }
-
-    // Handle logout button
-    const logoutBtn = document.getElementById("logout-btn");
-    if (logoutBtn) {
-        logoutBtn.addEventListener("click", (e) => {
-            e.preventDefault();
-            localStorage.removeItem("currentUser");
-            window.location.href = "login.html";
-        });
-    }
+    // Server session is the sole source of truth; auth.js manages guards and logout.
+    let currentUser = JSON.parse(localStorage.getItem("currentUser"));
+    window.addEventListener("studyos:authenticated", (e) => {
+        currentUser = e.detail;
+    });
 
     // ----------------------------------------------------
     // 2. DOM ELEMENT REFERENCES

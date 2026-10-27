@@ -3,78 +3,198 @@
  *
  * Verifies authentication against the Express / MongoDB Atlas session backend.
  * Protects pages from unauthorized access, back-navigation leaks, and bfcache.
+ * Server session is the sole source of truth for authentication state.
  */
 
-// Immediate synchronous check: if no active profile, redirect immediately before rendering
-if (!localStorage.getItem("currentUser")) {
-  window.location.replace("login.html");
+// Shared in-flight promise to deduplicate concurrent verifyAuthSession calls
+let authVerificationPromise = null;
+let isLoggingOut = false;
+
+/**
+ * Verify authentication session with the server (/api/auth/me).
+ *
+ * States handled:
+ * - Authenticated: stores user in localStorage, dispatches event, returns true.
+ * - Unauthenticated (confirmed by server): clears auth storage, redirects to login.html, returns false.
+ * - Server Error (5xx) / Offline (network error): does NOT redirect or clear session; returns null.
+ */
+async function verifyAuthSession() {
+  if (authVerificationPromise) {
+    return authVerificationPromise;
+  }
+
+  authVerificationPromise = (async () => {
+    try {
+      const res = await fetch("/api/auth/me", {
+        method: "GET",
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: {
+          Accept: "application/json"
+        }
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        if (data.authenticated && data.user) {
+          localStorage.setItem("currentUser", JSON.stringify(data.user));
+          window.dispatchEvent(
+            new CustomEvent("studyos:authenticated", { detail: data.user })
+          );
+          return true;
+        } else {
+          // Server explicitly reported session is unauthenticated / expired
+          localStorage.removeItem("currentUser");
+          sessionStorage.clear();
+          window.location.replace("login.html");
+          return false;
+        }
+      } else if (res.status === 401) {
+        // Explicitly unauthorized response
+        localStorage.removeItem("currentUser");
+        sessionStorage.clear();
+        window.location.replace("login.html");
+        return false;
+      } else {
+        // Server returned an error (500, 502, 503, etc.) - do not assume logged out
+        console.error("StudyOS Auth: Server error verifying session (status " + res.status + ")");
+        window.dispatchEvent(
+          new CustomEvent("studyos:auth-error", { detail: { status: res.status } })
+        );
+        return null;
+      }
+    } catch (err) {
+      // Network connectivity failure / offline - do not assume logged out
+      console.warn("StudyOS Auth: Network connection error verifying session:", err.message);
+      window.dispatchEvent(
+        new CustomEvent("studyos:auth-error", { detail: { message: err.message } })
+      );
+      return null;
+    } finally {
+      authVerificationPromise = null;
+    }
+  })();
+
+  return authVerificationPromise;
 }
 
-async function verifyAuthSession() {
+/**
+ * Handles unified server-side logout request.
+ * Awaits server completion before redirecting.
+ */
+async function handleLogout(e) {
+  if (e) e.preventDefault();
+  if (isLoggingOut) return;
+  isLoggingOut = true;
+
+  const targetBtn = e && e.currentTarget ? e.currentTarget : null;
+  if (targetBtn) {
+    targetBtn.style.pointerEvents = "none";
+  }
+
   try {
-    const res = await fetch("/api/auth/me", {
-      method: "GET",
+    const res = await fetch("/api/auth/logout", {
+      method: "POST",
       credentials: "same-origin",
-      cache: "no-store",
       headers: {
+        "Content-Type": "application/json",
         Accept: "application/json"
       }
     });
 
-    if (res.ok) {
-      const data = await res.json();
-      if (data.authenticated && data.user) {
-        localStorage.setItem("currentUser", JSON.stringify(data.user));
-        return true;
+    if (res.ok || res.status === 401) {
+      // Invalidation confirmed by server, or session was already unauthenticated
+      localStorage.removeItem("currentUser");
+      sessionStorage.clear();
+      window.location.replace("login.html");
+    } else if (res.status === 403) {
+      // Origin validation rejection - strictly NOT treated as a successful logout
+      let errMsg = "Request origin is not allowed.";
+      try {
+        const data = await res.json();
+        if (data && data.message) errMsg = data.message;
+      } catch (_) {}
+      console.error("StudyOS Auth: Logout rejected by origin validation (403):", errMsg);
+      alert("Logout failed: " + errMsg + " Please verify you are using an authorized address (e.g., http://localhost:3000).");
+      if (targetBtn) targetBtn.style.pointerEvents = "";
+      isLoggingOut = false;
+    } else if (res.status >= 500) {
+      // Server-side session destruction failure
+      let errMsg = "Server error during session invalidation.";
+      try {
+        const data = await res.json();
+        if (data && data.message) errMsg = data.message;
+      } catch (_) {}
+      console.error("StudyOS Auth: Server failed to destroy session (5xx):", errMsg);
+
+      // Server cleared the client cookie but failed in session store.
+      // Clear client-side storage and provide a clear recovery path to avoid trapping user.
+      localStorage.removeItem("currentUser");
+      sessionStorage.clear();
+      const proceed = confirm(
+        "Notice: " + errMsg + "\n\nYour local session has been cleared. Would you like to proceed to the login page?"
+      );
+      if (proceed) {
+        window.location.replace("login.html");
+      } else {
+        if (targetBtn) targetBtn.style.pointerEvents = "";
+        isLoggingOut = false;
       }
+    } else {
+      // Other unexpected client or status error
+      let errMsg = "Logout failed.";
+      try {
+        const data = await res.json();
+        if (data && data.message) errMsg = data.message;
+      } catch (_) {}
+      console.error("StudyOS Auth: Unexpected response during logout (" + res.status + "):", errMsg);
+      alert("Logout failed: " + errMsg);
+      if (targetBtn) targetBtn.style.pointerEvents = "";
+      isLoggingOut = false;
     }
   } catch (err) {
-    console.warn("StudyOS Auth verification error:", err.message);
+    console.error("StudyOS Auth: Network error during logout:", err);
+    alert("Could not connect to the authentication server to log out. Please check your network connection.");
+    if (targetBtn) targetBtn.style.pointerEvents = "";
+    isLoggingOut = false;
   }
-
-  // Not authenticated or session expired on server
-  localStorage.removeItem("currentUser");
-  sessionStorage.clear();
-  window.location.replace("login.html");
-  return false;
 }
 
-// 1. Verify session on standard page load
+// 1. Verify session immediately and attach listeners on DOMContentLoaded
+verifyAuthSession();
+
 document.addEventListener("DOMContentLoaded", () => {
-  verifyAuthSession();
   setupLogoutListeners();
 });
 
 // 2. CRITICAL: Handle Back/Forward Cache (bfcache) navigation
 // When a user logs out and clicks the browser Back button, browsers fire 'pageshow'
 window.addEventListener("pageshow", (event) => {
-  if (event.persisted || !localStorage.getItem("currentUser")) {
+  if (event.persisted) {
     verifyAuthSession();
   }
 });
 
 // 3. Attach Logout listeners to all logout triggers
 function setupLogoutListeners() {
-  const logoutButtons = document.querySelectorAll("#logout, #logout-btn, [data-action='logout']");
+  const logoutButtons = document.querySelectorAll(
+    "#logout, #logout-btn, [data-action='logout']"
+  );
   logoutButtons.forEach((btn) => {
-    btn.addEventListener("click", async (e) => {
-      e.preventDefault();
-      try {
-        await fetch("/api/auth/logout", {
-          method: "POST",
-          credentials: "same-origin",
-          headers: {
-            "Content-Type": "application/json"
-          }
-        });
-      } catch (err) {
-        console.error("Logout request failed:", err);
-      } finally {
-        localStorage.removeItem("currentUser");
-        sessionStorage.clear();
-        // Replace current history entry so user cannot click 'Back' to return to dashboard
-        window.location.replace("login.html");
-      }
-    });
+    btn.removeEventListener("click", handleLogout);
+    btn.addEventListener("click", handleLogout);
   });
 }
+
+// Expose public auth utilities on window for use by application scripts
+window.StudyOSAuth = {
+  verifyAuthSession,
+  handleLogout,
+  getCurrentUser: () => {
+    try {
+      return JSON.parse(localStorage.getItem("currentUser"));
+    } catch (_) {
+      return null;
+    }
+  }
+};

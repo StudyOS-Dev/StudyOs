@@ -1,19 +1,32 @@
 const addFolderButton = document.getElementById('add-folder-card');
 const folderContainer = document.getElementById('folders-grid');
-const currentUser = JSON.parse(localStorage.getItem("currentUser"));
+
+function getCurrentUser() {
+    try {
+        return JSON.parse(localStorage.getItem("currentUser"));
+    } catch (_) {
+        return null;
+    }
+}
 
 function getFolders(){
+    const user = getCurrentUser();
+    if (!user || !user.email) return [];
     const allFolders = JSON.parse(localStorage.getItem('folders')) || {};
-    const userFolders = allFolders[currentUser.email] || [];
+    const userFolders = allFolders[user.email] || [];
     return userFolders;
 }
+
 function saveFolders(updatedArray) {
+    const user = getCurrentUser();
+    if (!user || !user.email) return;
     const allFolders = JSON.parse(localStorage.getItem('folders')) || {};
-    allFolders[currentUser.email] = updatedArray;
+    allFolders[user.email] = updatedArray;
     localStorage.setItem('folders', JSON.stringify(allFolders));
 }
 
 function renderFolders(searchTerm='') {
+    if (!folderContainer) return;
     const folders = getFolders().filter(f =>
         f.name.toLowerCase().includes(searchTerm.toLowerCase())
     );
@@ -34,7 +47,7 @@ function renderFolders(searchTerm='') {
             <div class="relative z-10 mt-auto">
                 <h4
                     class="font-headline-md text-headline-md text-on-surface mb-1 group-hover:text-primary-fixed transition-colors">
-                    ${folder.name}
+                    ${escapeHTML(folder.name)}
                 </h4>
                 <div class="flex justify-between items-center mt-3">
                     <span
@@ -58,6 +71,13 @@ function renderFolders(searchTerm='') {
         });
         folderContainer.appendChild(folderElement);
     });
+}
+
+function escapeHTML(str) {
+    if (!str || typeof str !== 'string') return '';
+    return str.replace(/[&<>'"]/g, tag => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;'
+    }[tag] || tag));
 }
 
 function deleteFolder(folderId) {
@@ -89,27 +109,36 @@ function timeAgo(date) {
     }
 }
 
-addFolderButton.addEventListener('click', () => {
-    const folderName = prompt('Enter folder name:')?.trim();
-    if (folderName) {
-        const newFolder = {
-            id: crypto.randomUUID(),
-            name: folderName,
-            itemCount: 0,
-            lastModified: new Date().toISOString()
-        };
-        const userFolders = getFolders();
-        userFolders.push(newFolder);
-        saveFolders(userFolders);
-        renderFolders();
-    }
-});
+if (addFolderButton) {
+    addFolderButton.addEventListener('click', () => {
+        const folderName = prompt('Enter folder name:')?.trim();
+        if (folderName) {
+            const newFolder = {
+                id: crypto.randomUUID(),
+                name: folderName,
+                itemCount: 0,
+                lastModified: new Date().toISOString()
+            };
+            const userFolders = getFolders();
+            userFolders.push(newFolder);
+            saveFolders(userFolders);
+            renderFolders();
+        }
+    });
+}
 
 const searchInput = document.getElementById('folder-search');
-searchInput.addEventListener('input', () => {
-    renderFolders(searchInput.value);
-});
+if (searchInput) {
+    searchInput.addEventListener('input', () => {
+        renderFolders(searchInput.value);
+    });
+}
 
 document.addEventListener('DOMContentLoaded', () => {
+    renderFolders();
+});
+
+// Re-render when server session authentication completes
+window.addEventListener('studyos:authenticated', () => {
     renderFolders();
 });

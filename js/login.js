@@ -15,7 +15,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   const usernameRegex = /^[a-zA-Z0-9_]{3,20}$/;
-  const passwordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,}$/;
+  const passwordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^a-zA-Z\d\s]).{8,}$/;
 
   function showSignupError(msg) {
     if (signupError) {
@@ -52,7 +52,7 @@ document.addEventListener("DOMContentLoaded", () => {
         return showSignupError("Username must be 3–20 characters using only letters, numbers, or underscores.");
       }
       if (!passwordRegex.test(password)) {
-        return showSignupError("Password must be at least 8 characters with uppercase, lowercase, a number, and a special character (@$!%*?&).");
+        return showSignupError("Password must be at least 8 characters with uppercase, lowercase, a number, and a special character.");
       }
       if (password !== confirm) {
         return showSignupError("Passwords do not match.");
@@ -94,6 +94,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   // --- LOGIN LOGIC ---
+  const formLogin = document.getElementById("form-login");
   const loginEmail = document.getElementById("email");
   const loginPassword = document.getElementById("password");
   const btnLogin = document.getElementById("btn-login");
@@ -114,17 +115,20 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
-  if (btnLogin) {
-    btnLogin.addEventListener("click", async () => {
-      clearLoginError();
+  async function handleLogin(e) {
+    if (e) e.preventDefault();
+    if (btnLogin && btnLogin.disabled) return;
 
-      const identifier = loginEmail ? loginEmail.value.trim() : "";
-      const password = loginPassword ? loginPassword.value : "";
+    clearLoginError();
 
-      if (!identifier || !password) {
-        return showLoginError("Email/username and password are required.");
-      }
+    const identifier = loginEmail ? loginEmail.value.trim() : "";
+    const password = loginPassword ? loginPassword.value : "";
 
+    if (!identifier || !password) {
+      return showLoginError("Email/username and password are required.");
+    }
+
+    if (btnLogin) {
       btnLogin.disabled = true;
       const originalText = btnLogin.innerHTML;
       btnLogin.innerHTML = 'Logging in... <span class="material-symbols-outlined text-[18px]">sync</span>';
@@ -156,6 +160,20 @@ document.addEventListener("DOMContentLoaded", () => {
         showLoginError("Could not connect to the authentication server. Please ensure the backend is running.");
         btnLogin.disabled = false;
         btnLogin.innerHTML = originalText;
+      }
+    }
+  }
+
+  if (btnLogin) {
+    btnLogin.addEventListener("click", handleLogin);
+  }
+
+  if (formLogin) {
+    formLogin.addEventListener("submit", handleLogin);
+    formLogin.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        handleLogin(e);
       }
     });
   }

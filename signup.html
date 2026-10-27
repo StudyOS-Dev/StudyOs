@@ -439,6 +439,7 @@
         }
 
         async function handleSignup() {
+            if (signupBtn && signupBtn.disabled) return;
             clearError();
 
             const nameInput = document.getElementById('signup-name');

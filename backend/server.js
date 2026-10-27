@@ -47,7 +47,10 @@ app.use(
     store: MongoStore.create({
       mongoUrl: process.env.MONGODB_URI,
       collectionName: "sessions",
-      ttl: 24 * 60 * 60 // 1 day session TTL
+      ttl: 24 * 60 * 60, // 1 day session TTL
+      mongoOptions: {
+        serverSelectionTimeoutMS: 5000
+      }
     }),
     cookie: {
       httpOnly: true, // Prevents JavaScript from reading the session cookie
@@ -64,18 +67,27 @@ app.use("/api/auth", (req, res, next) => {
   if (req.method !== "POST") return next();
 
   const origin = req.get("origin");
-  const host = req.get("host");
-  const expectedOrigin = process.env.APP_ORIGIN;
+  if (!origin) {
+    return next();
+  }
 
-  if (origin) {
-    const isAllowed =
-      origin === expectedOrigin ||
-      origin === `http://${host}` ||
-      origin === `https://${host}`;
+  const expectedOrigin = (process.env.APP_ORIGIN || "").replace(/\/+$/, "");
+  const isProduction = process.env.NODE_ENV === "production";
 
-    if (!isAllowed) {
-      return res.status(403).json({ message: "Request origin is not allowed." });
-    }
+  // Build explicitly approved origins set
+  const allowedOrigins = new Set();
+  if (expectedOrigin) {
+    allowedOrigins.add(expectedOrigin);
+  }
+
+  if (!isProduction) {
+    // In local development, explicitly permit loopback variants on the configured PORT
+    allowedOrigins.add(`http://localhost:${PORT}`);
+    allowedOrigins.add(`http://127.0.0.1:${PORT}`);
+  }
+
+  if (!allowedOrigins.has(origin)) {
+    return res.status(403).json({ message: "Request origin is not allowed." });
   }
 
   next();
@@ -241,11 +253,18 @@ async function startServer() {
   } catch (err) {
     console.error("\n❌ MongoDB connection failed:", err.message);
     if (err.message.includes("Could not connect") || err.name === "MongooseServerSelectionError") {
-      console.error("\n👉 SOLUTION: Your current Wi-Fi/IP address is not whitelisted in MongoDB Atlas!");
-      console.error("   1. Log in to https://cloud.mongodb.com");
-      console.error("   2. Under 'Security' on the left, click 'Network Access'");
-      console.error("   3. Click 'Add IP Address' -> Select 'Allow Access From Anywhere' (0.0.0.0/0)");
-      console.error("   4. Click 'Confirm' and wait 30 seconds, then re-run node server.js.\n");
+      console.error("\n👉 TROUBLESHOOTING GUIDANCE:");
+      console.error("   1. Atlas Network Access (IP Whitelist):");
+      console.error("      - Log in to https://cloud.mongodb.com and go to 'Network Access'.");
+      console.error("      - Ensure your current public IP is added ('Add Current IP Address').");
+      console.error("      - Avoid '0.0.0.0/0' (Allow All) in persistent environments to protect your cluster.");
+      console.error("   2. Institutional / College Wi-Fi Firewall Restrictions:");
+      console.error("      - Campus networks frequently block outbound traffic on TCP port 27017.");
+      console.error("      - Test on an alternate network (e.g. mobile hotspot) to check if your Wi-Fi blocks the port.");
+      console.error("   3. DNS / SRV Resolution Failure:");
+      console.error("      - If your network blocks DNS SRV queries (mongodb+srv://), switch to the standard");
+      console.error("        replica set URI (mongodb://host1:27017,host2:27017/...) provided by Atlas.");
+      console.error("      - Check outbound TCP port 27017 connectivity with: Test-NetConnection <host> -Port 27017\n");
     }
     process.exit(1);
   }
