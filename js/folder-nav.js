@@ -227,4 +227,7 @@
     } else {
         initFolderNav();
     }
+
+    // Re-render folder navigation header when user is authenticated by server session
+    window.addEventListener('studyos:authenticated', initFolderNav);
 })();

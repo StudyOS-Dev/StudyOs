@@ -376,6 +376,7 @@
         // ===== BACKEND AUTH LOGIC =====
         const loginErrorEl = document.getElementById('login-error');
         const loginBtn = document.getElementById('btn-login');
+        const formLogin = document.getElementById('form-login');
 
         function showError(msg) {
             loginErrorEl.textContent = msg;
@@ -383,7 +384,10 @@
         }
         function clearError() { loginErrorEl.style.display = 'none'; }
 
-        loginBtn.addEventListener('click', async () => {
+        async function handleLogin(e) {
+            if (e) e.preventDefault();
+            if (loginBtn.disabled) return;
+
             clearError();
             const identifier = document.getElementById('email').value.trim();
             const password = document.getElementById('password').value;
@@ -424,12 +428,20 @@
                 loginBtn.disabled = false;
                 loginBtn.innerHTML = originalText;
             }
-        });
+        }
 
-        // Submit on Enter
-        document.getElementById('form-login').addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') document.getElementById('btn-login').click();
-        });
+        loginBtn.addEventListener('click', handleLogin);
+
+        // Unified form submission handling with Enter key prevention
+        if (formLogin) {
+            formLogin.addEventListener('submit', handleLogin);
+            formLogin.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleLogin(e);
+                }
+            });
+        }
 
         // Redirect if already logged in via active server session
         fetch('/api/auth/me', { credentials: 'same-origin' })

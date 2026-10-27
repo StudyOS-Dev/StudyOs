@@ -153,16 +153,31 @@ router.post("/login", async (req, res, next) => {
  * POST /api/auth/logout
  * Invalidate server-side session and clear cookie
  */
-router.post("/logout", (req, res, next) => {
+router.post("/logout", (req, res) => {
+  const cookieOptions = {
+    path: "/",
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production"
+  };
+
   if (!req.session) {
-    res.clearCookie("studyos.sid", { path: "/" });
-    return res.json({ message: "Logged out successfully." });
+    res.clearCookie("studyos.sid", cookieOptions);
+    return res.status(200).json({ message: "Logged out successfully." });
   }
 
   req.session.destroy((err) => {
-    if (err) return next(err);
-    res.clearCookie("studyos.sid", { path: "/" });
-    return res.json({ message: "Logged out successfully." });
+    // Ensure cookie is always cleared matching configured session cookie properties
+    res.clearCookie("studyos.sid", cookieOptions);
+
+    if (err) {
+      console.error("StudyOS Auth: Error destroying session in store:", err);
+      return res.status(500).json({
+        message: "Failed to invalidate session on the server. Your local session has been cleared."
+      });
+    }
+
+    return res.status(200).json({ message: "Logged out successfully." });
   });
 });
 
