@@ -18,6 +18,27 @@
 (function () {
     'use strict';
 
+    let lastRecordedFolderId = null;
+
+    /**
+     * Non-blocking telemetry to record folder access timestamp in MongoDB.
+     * Guaranteed never to throw, block navigation, or disrupt workspace UI.
+     */
+    async function recordFolderAccess(folderId) {
+        if (!folderId || lastRecordedFolderId === folderId) return;
+        lastRecordedFolderId = folderId;
+
+        try {
+            await fetch(`/api/folders/${encodeURIComponent(folderId)}/access`, {
+                method: 'POST',
+                headers: { 'Accept': 'application/json' },
+                credentials: 'same-origin'
+            });
+        } catch (err) {
+            console.warn('StudyOS: Non-blocking error updating folder access timestamp:', err);
+        }
+    }
+
     function escapeHTML(str) {
         if (!str || typeof str !== 'string') return '';
         return str.replace(/[&<>'"]/g, tag => ({
@@ -74,6 +95,7 @@
                     currentFolder = data.folder || data;
                     window.currentWorkspaceFolder = currentFolder;
                     window.dispatchEvent(new CustomEvent('studyos:folder-loaded', { detail: currentFolder }));
+                    recordFolderAccess(currentFolder.id);
                 } else {
                     currentFolder = null;
                 }

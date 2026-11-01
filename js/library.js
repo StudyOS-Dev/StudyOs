@@ -8,6 +8,8 @@
 const addFolderButton = document.getElementById('add-folder-card');
 const folderContainer = document.getElementById('folders-grid');
 const searchInput = document.getElementById('folder-search');
+const recentlyAccessedSection = document.getElementById('recently-accessed-section');
+const recentFoldersGrid = document.getElementById('recent-folders-grid');
 
 let userFolders = [];
 let isLoading = false;
@@ -19,6 +21,111 @@ function escapeHTML(str) {
     return str.replace(/[&<>'"]/g, tag => ({
         '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;'
     }[tag] || tag));
+}
+
+function getFolderTimestamp(folder) {
+    if (!folder) return 0;
+    const dateVal = folder.lastAccessedAt || folder.updatedAt || folder.createdAt;
+    if (!dateVal) return 0;
+    const time = new Date(dateVal).getTime();
+    return isNaN(time) ? 0 : time;
+}
+
+function formatRecentAccess(dateInput) {
+    if (!dateInput) return "Opened just now";
+    const date = new Date(dateInput);
+    const diffMs = Date.now() - date.getTime();
+    const seconds = Math.floor(diffMs / 1000);
+    if (isNaN(seconds) || seconds < 60) {
+        return "Opened just now";
+    }
+    const minutes = Math.floor(seconds / 60);
+    if (minutes < 60) {
+        return `Opened ${minutes}m ago`;
+    }
+    const hours = Math.floor(minutes / 60);
+    if (hours < 24) {
+        return `Opened ${hours}h ago`;
+    }
+    const days = Math.floor(hours / 24);
+    if (days === 1) {
+        return "Opened yesterday";
+    }
+    if (days < 7) {
+        return `Opened ${days}d ago`;
+    }
+    return `Opened ${date.toLocaleDateString()}`;
+}
+
+/**
+ * Render Recently Accessed folder cards based on MongoDB lastAccessedAt timestamps.
+ * Enforces dynamic visibility rules:
+ * - 0 folders: hidden
+ * - 1-2 folders: displays 1-2 cards
+ * - 3+ folders: displays top 3 cards
+ */
+function renderRecentFolders() {
+    if (!recentlyAccessedSection || !recentFoldersGrid) return;
+
+    if (isLoading || loadError || !Array.isArray(userFolders) || userFolders.length === 0) {
+        recentlyAccessedSection.classList.add('hidden');
+        recentFoldersGrid.innerHTML = '';
+        return;
+    }
+
+    const sortedFolders = [...userFolders].sort((a, b) => getFolderTimestamp(b) - getFolderTimestamp(a));
+    const recentFolders = sortedFolders.slice(0, 3);
+
+    if (recentFolders.length === 0) {
+        recentlyAccessedSection.classList.add('hidden');
+        recentFoldersGrid.innerHTML = '';
+        return;
+    }
+
+    recentFoldersGrid.innerHTML = '';
+
+    recentFolders.forEach(folder => {
+        const card = document.createElement('div');
+        card.className = "bg-surface-container/60 backdrop-blur-md rounded-xl p-5 border border-outline-variant/30 hover:border-primary/40 hover:bg-surface-container transition-all cursor-pointer group flex items-center gap-4 relative focus:outline-none focus:ring-2 focus:ring-primary/60";
+        card.setAttribute('role', 'button');
+        card.setAttribute('tabindex', '0');
+        card.setAttribute('aria-label', `Open folder ${folder.name || 'Untitled'}`);
+        card.dataset.folderId = folder.id;
+
+        const timestamp = folder.lastAccessedAt || folder.updatedAt || folder.createdAt;
+        const timeText = formatRecentAccess(timestamp);
+
+        card.innerHTML = `
+            <div class="w-12 h-12 rounded-lg bg-surface-variant flex items-center justify-center flex-shrink-0 group-hover:scale-110 transition-transform duration-300">
+                <span class="material-symbols-outlined text-primary text-[24px]">folder_open</span>
+            </div>
+            <div class="flex-1 min-w-0">
+                <h4 class="font-headline-md text-headline-md text-on-surface truncate group-hover:text-primary transition-colors mb-1" title="${escapeHTML(folder.name)}">
+                    ${escapeHTML(folder.name)}
+                </h4>
+                <p class="font-code-sm text-code-sm text-on-surface-variant/80 text-[12px] flex items-center gap-1.5">
+                    <span class="material-symbols-outlined text-[14px]">schedule</span>
+                    <span>${timeText}</span>
+                </p>
+            </div>
+        `;
+
+        const navigateToFolder = () => {
+            window.location.href = `folder.html?id=${encodeURIComponent(folder.id)}`;
+        };
+
+        card.addEventListener('click', navigateToFolder);
+        card.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                navigateToFolder();
+            }
+        });
+
+        recentFoldersGrid.appendChild(card);
+    });
+
+    recentlyAccessedSection.classList.remove('hidden');
 }
 
 function timeAgo(dateInput) {
@@ -50,6 +157,7 @@ async function loadFolders() {
     isLoading = true;
     loadError = null;
     renderFolders(searchInput ? searchInput.value : '');
+    renderRecentFolders();
 
     try {
         const res = await fetch('/api/folders', {
@@ -80,6 +188,7 @@ async function loadFolders() {
     } finally {
         isLoading = false;
         renderFolders(searchInput ? searchInput.value : '');
+        renderRecentFolders();
     }
 }
 
@@ -122,6 +231,7 @@ async function createFolder(folderName) {
         const newFolder = data.folder || data;
         userFolders.unshift(newFolder);
         renderFolders(searchInput ? searchInput.value : '');
+        renderRecentFolders();
         if (window.StudyOSUI) {
             window.StudyOSUI.toast(`Folder "${trimmed}" created!`, 'success');
         }
@@ -189,6 +299,7 @@ async function renameFolder(folder) {
             userFolders[index] = { ...userFolders[index], ...updated, name: trimmed };
         }
         renderFolders(searchInput ? searchInput.value : '');
+        renderRecentFolders();
         if (window.StudyOSUI) {
             window.StudyOSUI.toast('Folder renamed successfully.', 'success');
         }
@@ -237,6 +348,7 @@ async function deleteFolder(folder) {
 
         userFolders = userFolders.filter(f => f.id !== folder.id);
         renderFolders(searchInput ? searchInput.value : '');
+        renderRecentFolders();
         if (window.StudyOSUI) {
             window.StudyOSUI.toast(`Folder "${folder.name}" deleted.`, 'info');
         }

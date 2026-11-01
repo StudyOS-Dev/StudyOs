@@ -49,7 +49,8 @@ router.post("/", async (req, res, next) => {
 
     const folder = new Folder({
       name: validation.name,
-      owner: req.session.user.id
+      owner: req.session.user.id,
+      lastAccessedAt: new Date()
     });
 
     await folder.save();
@@ -96,6 +97,37 @@ router.get("/:id", async (req, res, next) => {
       _id: id,
       owner: req.session.user.id
     });
+
+    if (!folder) {
+      return res.status(404).json({ message: "Folder not found." });
+    }
+
+    const folderJson = folder.toJSON();
+    return res.status(200).json({
+      ...folderJson,
+      folder: folderJson
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * POST /api/folders/:id/access
+ * Record that the authenticated user accessed a folder and update lastAccessedAt
+ */
+router.post("/:id/access", async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!isValidObjectId(id)) {
+      return res.status(400).json({ message: "Invalid folder ID format." });
+    }
+
+    const folder = await Folder.findOneAndUpdate(
+      { _id: id, owner: req.session.user.id },
+      { lastAccessedAt: new Date() },
+      { returnDocument: "after", runValidators: true }
+    );
 
     if (!folder) {
       return res.status(404).json({ message: "Folder not found." });

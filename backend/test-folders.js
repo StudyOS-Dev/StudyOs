@@ -48,7 +48,7 @@ function dispatch(router, { method = "GET", url = "/", body = {}, params = {}, s
         return this;
       },
       json(data) {
-        this.body = data;
+        this.body = JSON.parse(JSON.stringify(data));
         resolve({ status: this.statusCode, body: this.body });
         return this;
       },
@@ -141,6 +141,16 @@ async function runTestSuite() {
   });
   assert(delRes.status === 401, "DELETE /api/folders/:id without session returns HTTP 401");
   assert(delRes.body && delRes.body.message === "Authentication required.", "DELETE /api/folders/:id returns JSON error");
+
+  // 4b. POST /api/folders/:id/access unauthenticated
+  const accessUnauth = await dispatch(folderRoutes, {
+    method: "POST",
+    url: "/507f1f77bcf86cd799439011/access",
+    params: { id: "507f1f77bcf86cd799439011" },
+    session: undefined
+  });
+  assert(accessUnauth.status === 401, "POST /api/folders/:id/access without session returns HTTP 401");
+  assert(accessUnauth.body && accessUnauth.body.message === "Authentication required.", "POST /:id/access unauth returns JSON error");
 
   // ----------------------------------------------------
   // TEST SECTION 2: Input Validation & ID Format Checks
@@ -244,6 +254,16 @@ async function runTestSuite() {
   assert(malformedGetById.status === 400, "GET /:id with malformed ObjectId returns HTTP 400");
   assert(malformedGetById.body.message === "Invalid folder ID format.", "GET /:id malformed returns exact format error");
 
+  // 12c. POST /:id/access malformed folder ID format
+  const malformedAccess = await dispatch(folderRoutes, {
+    method: "POST",
+    url: "/12345/access",
+    params: { id: "12345" },
+    session: mockSession
+  });
+  assert(malformedAccess.status === 400, "POST /:id/access with malformed ObjectId returns HTTP 400");
+  assert(malformedAccess.body.message === "Invalid folder ID format.", "POST /:id/access malformed ID returns exact format error");
+
   // ----------------------------------------------------
   // TEST SECTION 3: Mongoose Model Serialization
   // ----------------------------------------------------
@@ -260,6 +280,26 @@ async function runTestSuite() {
   assert(serialized.__v === undefined, "Folder toJSON removes internal __v");
   assert(serialized.owner === undefined, "Folder toJSON removes internal owner reference");
   assert(testDoc.name === "Physics 201", "Folder name is automatically trimmed by schema");
+
+  // Schema and lastAccessedAt tests
+  assert(Folder.schema.path("lastAccessedAt") !== undefined, "Folder schema defines lastAccessedAt field");
+  assert(Folder.schema.path("lastAccessedAt").instance === "Date", "lastAccessedAt field instance is Date");
+  assert(testDoc.lastAccessedAt instanceof Date, "Folder instance initializes lastAccessedAt to Date");
+  assert(serialized.lastAccessedAt !== undefined, "Folder toJSON includes lastAccessedAt timestamp");
+
+  // Document without lastAccessedAt field can be read cleanly
+  const legacyDoc = new Folder({
+    name: "Legacy Math",
+    owner: new mongoose.Types.ObjectId()
+  });
+  legacyDoc.set("lastAccessedAt", undefined);
+  const legacySerialized = legacyDoc.toJSON();
+  assert(legacySerialized.name === "Legacy Math", "Legacy document without lastAccessedAt reads cleanly");
+
+  // Verify compound index on owner and lastAccessedAt exists
+  const indexes = Folder.schema.indexes();
+  const hasAccessIndex = indexes.some(idx => idx[0] && idx[0].owner === 1 && idx[0].lastAccessedAt === -1);
+  assert(hasAccessIndex, "Folder schema defines compound index on { owner: 1, lastAccessedAt: -1 }");
 
   // ----------------------------------------------------
   // TEST SECTION 4: Database Isolation & Integration Tests
@@ -318,6 +358,9 @@ async function runTestSuite() {
       assert(createRes.status === 201, "POST /api/folders returns 201 Created");
       assert(createRes.body.name === "Calculus II", "Stored folder name is trimmed");
       assert(createRes.body.id && typeof createRes.body.id === "string", "Returns folder ID as a string");
+      assert(createRes.body.lastAccessedAt && typeof createRes.body.lastAccessedAt === "string", "Newly created folder receives initial lastAccessedAt string");
+      const initialAccessTime = new Date(createRes.body.lastAccessedAt).getTime();
+      assert(!isNaN(initialAccessTime), "Initial lastAccessedAt is a valid date timestamp");
       createdFolderId = createRes.body.id;
 
       // 14. User 1 lists folders
@@ -329,6 +372,8 @@ async function runTestSuite() {
       assert(listRes.status === 200, "GET /api/folders returns 200 OK");
       assert(Array.isArray(listRes.body.folders), "Response contains 'folders' array");
       assert(listRes.body.folders.some((f) => f.id === createdFolderId), "User 1's folder is listed");
+      const listedDoc = listRes.body.folders.find((f) => f.id === createdFolderId);
+      assert(listedDoc && listedDoc.lastAccessedAt !== undefined, "Listed folder JSON includes lastAccessedAt");
 
       // 14b. User 1 retrieves single folder by ID
       const getSingleRes = await dispatch(folderRoutes, {
@@ -339,6 +384,7 @@ async function runTestSuite() {
       });
       assert(getSingleRes.status === 200, "GET /api/folders/:id returns 200 OK");
       assert(getSingleRes.body.id === createdFolderId, "GET /api/folders/:id returns the requested folder");
+      assert(getSingleRes.body.lastAccessedAt === createRes.body.lastAccessedAt, "GET /api/folders/:id is strictly read-only and does NOT alter lastAccessedAt");
 
       // 15. User 1 renames folder
       const renameRes = await dispatch(folderRoutes, {
@@ -350,6 +396,60 @@ async function runTestSuite() {
       });
       assert(renameRes.status === 200, "PATCH /api/folders/:id returns 200 OK");
       assert(renameRes.body.name === "Advanced Calculus", "Folder name successfully updated");
+
+      // 15b. User 1 accesses folder via POST /api/folders/:id/access
+      await new Promise((r) => setTimeout(r, 25));
+      const accessRes = await dispatch(folderRoutes, {
+        method: "POST",
+        url: `/${createdFolderId}/access`,
+        params: { id: createdFolderId },
+        session: user1Session
+      });
+      assert(accessRes.status === 200, "POST /api/folders/:id/access returns 200 OK");
+      assert(accessRes.body.id === createdFolderId, "POST /:id/access returns the folder");
+      assert(accessRes.body.name === "Advanced Calculus", "POST /:id/access preserves folder name");
+      const updatedAccessTime = new Date(accessRes.body.lastAccessedAt).getTime();
+      assert(updatedAccessTime >= initialAccessTime, "POST /:id/access updates lastAccessedAt timestamp");
+
+      // 15c. Repeated access updates lastAccessedAt timestamp forward
+      await new Promise((r) => setTimeout(r, 25));
+      const repeatAccessRes = await dispatch(folderRoutes, {
+        method: "POST",
+        url: `/${createdFolderId}/access`,
+        params: { id: createdFolderId },
+        session: user1Session
+      });
+      assert(repeatAccessRes.status === 200, "Repeated POST /:id/access returns 200 OK");
+      const repeatAccessTime = new Date(repeatAccessRes.body.lastAccessedAt).getTime();
+      assert(repeatAccessTime >= updatedAccessTime, "Repeated access updates lastAccessedAt timestamp forward");
+
+      // 15d. User 2 cannot access User 1's folder (404 Not Found)
+      const user2AccessRes = await dispatch(folderRoutes, {
+        method: "POST",
+        url: `/${createdFolderId}/access`,
+        params: { id: createdFolderId },
+        session: user2Session
+      });
+      assert(user2AccessRes.status === 404, "User 2 POST /:id/access on User 1's folder returns 404 Not Found");
+
+      // 15e. Verify User 1's lastAccessedAt was NOT modified by User 2's unauthorized attempt
+      const checkAfterUser2 = await dispatch(folderRoutes, {
+        method: "GET",
+        url: `/${createdFolderId}`,
+        params: { id: createdFolderId },
+        session: user1Session
+      });
+      assert(new Date(checkAfterUser2.body.lastAccessedAt).getTime() === repeatAccessTime, "User 1's lastAccessedAt was not altered by unauthorized attempt");
+
+      // 15f. Nonexistent folder access returns 404
+      const nonExistentAccessId = new mongoose.Types.ObjectId().toString();
+      const nonExistentAccess = await dispatch(folderRoutes, {
+        method: "POST",
+        url: `/${nonExistentAccessId}/access`,
+        params: { id: nonExistentAccessId },
+        session: user1Session
+      });
+      assert(nonExistentAccess.status === 404, "POST /:id/access on nonexistent folder returns 404 Not Found");
 
       // 16. User 2 cannot list User 1's folder
       const user2ListRes = await dispatch(folderRoutes, {

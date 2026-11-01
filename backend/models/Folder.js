@@ -13,6 +13,10 @@ const folderSchema = new mongoose.Schema(
       ref: "User",
       required: [true, "Owner is required."],
       index: true
+    },
+    lastAccessedAt: {
+      type: Date,
+      default: Date.now
     }
   },
   {
@@ -22,6 +26,9 @@ const folderSchema = new mongoose.Schema(
 
 // Compound index for fast queries of a user's folders in creation order
 folderSchema.index({ owner: 1, createdAt: -1 });
+
+// Compound index for fast queries of a user's most recently accessed folders
+folderSchema.index({ owner: 1, lastAccessedAt: -1 });
 
 // Clean serialization: format _id as id string, omit __v and internal owner
 folderSchema.set("toJSON", {
