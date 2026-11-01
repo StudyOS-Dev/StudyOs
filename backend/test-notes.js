@@ -32,6 +32,7 @@ process.env.NODE_ENV = "test";
 const mongoose = require("mongoose");
 const Note = require("./models/Note");
 const Folder = require("./models/Folder");
+const Conversation = require("./models/Conversation");
 const noteRoutes = require("./routes/notes");
 
 /**
@@ -690,6 +691,43 @@ async function runTestSuite() {
       assert(chatAttachmentNoteRes.status === 200, "Chat context note resolution succeeds");
       assert(chatAttachmentNoteRes.body.folderId === folderA._id.toString(), "Note folderId matches active folder for chat context");
       assert(chatAttachmentNoteRes.body.content.length > 0, "Note content accessible for AI context assembly");
+
+      // 39. Phase 5: Prune conversation attachments when note is deleted
+      const noteToPrune = await Note.create({
+        title: "Note to be pruned",
+        content: "<p>Content of note to prune</p>",
+        folder: folderA._id,
+        owner: userA.id
+      });
+
+      const convWithNoteAtt = await Conversation.create({
+        title: "Chat referencing note",
+        folder: folderA._id,
+        owner: userA.id,
+        attachments: [{
+          type: "note",
+          itemId: noteToPrune._id.toString(),
+          name: noteToPrune.title
+        }]
+      });
+
+      assert(convWithNoteAtt.attachments.length === 1, "Conversation created with 1 note attachment");
+
+      // Delete the note via DELETE /api/notes/:id
+      const delNoteRes = await dispatch(noteRoutes, {
+        method: "DELETE",
+        url: `/${noteToPrune._id.toString()}`,
+        params: { id: noteToPrune._id.toString() },
+        session: sessionA
+      });
+      assert(delNoteRes.status === 200, "DELETE /api/notes/:id returns HTTP 200 OK");
+
+      // Verify conversation attachment was pruned
+      const checkConvNotePruned = await Conversation.findById(convWithNoteAtt._id);
+      assert(checkConvNotePruned.attachments.length === 0, "Conversation attachment was pruned automatically when note was deleted");
+
+      // Clean up conversation
+      await Conversation.deleteOne({ _id: convWithNoteAtt._id });
 
     } finally {
       // Complete test document cleanup

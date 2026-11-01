@@ -18,7 +18,11 @@
 const path = require("path");
 require("dotenv").config({ path: path.join(__dirname, ".env") });
 const mongoose = require("mongoose");
+const fs = require("fs");
 const Folder = require("./models/Folder");
+const Resource = require("./models/Resource");
+const Note = require("./models/Note");
+const Conversation = require("./models/Conversation");
 const folderRoutes = require("./routes/folders");
 const { requireApiAuth } = require("./middleware/auth");
 
@@ -515,6 +519,206 @@ async function runTestSuite() {
         session: user1Session
       });
       assert(!postDeleteList.body.folders.some((f) => f.id === createdFolderId), "Folder was permanently removed");
+
+      // ----------------------------------------------------
+      // PHASE 5: Folder Deletion Cascade & Lifecycle Verification
+      // ----------------------------------------------------
+      console.log("\n  [Phase 5 Cascade] Verifying Folder Deletion Cascade, Note Preservation & Resource/Chat Cleanup...");
+
+      const uploadDir = folderRoutes.UPLOAD_DIR || path.resolve(__dirname, "uploads/resources");
+      if (!fs.existsSync(uploadDir)) {
+        fs.mkdirSync(uploadDir, { recursive: true });
+      }
+
+      // Create Folder A and Folder B for User 1
+      const cascadeFolderA = await Folder.create({ name: `Cascade A ${Date.now()}`, owner: user1Id });
+      const cascadeFolderB = await Folder.create({ name: `Cascade B ${Date.now()}`, owner: user1Id });
+
+      // In Folder A: Create physical file and resource
+      const testFileAName = `cascade-test-a-${Date.now()}.txt`;
+      const testFileAPath = path.join(uploadDir, testFileAName);
+      await fs.promises.writeFile(testFileAPath, "Resource A content for cascade testing");
+
+      const resA = await Resource.create({
+        name: "document_a.txt",
+        originalName: "document_a.txt",
+        storageFilename: testFileAName,
+        mimeType: "text/plain",
+        size: 36,
+        folder: cascadeFolderA._id,
+        owner: user1Id
+      });
+
+      // Resource with missing file (ENOENT test)
+      const testFileMissing = `cascade-missing-${Date.now()}.txt`;
+      const resMissing = await Resource.create({
+        name: "missing_doc.txt",
+        originalName: "missing_doc.txt",
+        storageFilename: testFileMissing,
+        mimeType: "text/plain",
+        size: 50,
+        folder: cascadeFolderA._id,
+        owner: user1Id
+      });
+
+      // Notes in Folder A
+      const noteA = await Note.create({
+        title: "Protected Note A",
+        content: "<p>Crucial study notes that must not be deleted</p>",
+        folder: cascadeFolderA._id,
+        owner: user1Id
+      });
+
+      // Conversation in Folder A
+      const convA = await Conversation.create({
+        title: "Study Chat A",
+        folder: cascadeFolderA._id,
+        owner: user1Id,
+        messages: [{ role: "user", content: "What is photosynthesis?" }],
+        attachments: [{ type: "resource", itemId: resA._id.toString(), name: resA.name }]
+      });
+
+      // In Folder B (isolation check):
+      const testFileBName = `cascade-test-b-${Date.now()}.txt`;
+      const testFileBPath = path.join(uploadDir, testFileBName);
+      await fs.promises.writeFile(testFileBPath, "Resource B content");
+
+      const resB = await Resource.create({
+        name: "document_b.txt",
+        originalName: "document_b.txt",
+        storageFilename: testFileBName,
+        mimeType: "text/plain",
+        size: 18,
+        folder: cascadeFolderB._id,
+        owner: user1Id
+      });
+
+      const noteB = await Note.create({
+        title: "Folder B Note",
+        content: "<p>Note in Folder B</p>",
+        folder: cascadeFolderB._id,
+        owner: user1Id
+      });
+
+      const convB = await Conversation.create({
+        title: "Chat B",
+        folder: cascadeFolderB._id,
+        owner: user1Id
+      });
+
+      // Execute DELETE /api/folders/:id on Folder A
+      const cascadeDelRes = await dispatch(folderRoutes, {
+        method: "DELETE",
+        url: `/${cascadeFolderA._id.toString()}`,
+        params: { id: cascadeFolderA._id.toString() },
+        session: user1Session
+      });
+
+      assert(cascadeDelRes.status === 200, "DELETE folder with cascade returns HTTP 200 OK");
+      assert(cascadeDelRes.body.notesPreservedCount === 1, "Reports exactly 1 note preserved");
+      assert(cascadeDelRes.body.resourcesDeletedCount === 2, "Reports exactly 2 resources deleted");
+      assert(cascadeDelRes.body.conversationsDeletedCount === 1, "Reports exactly 1 conversation deleted");
+
+      // Verify Folder A document is deleted
+      const checkFolderA = await Folder.findById(cascadeFolderA._id);
+      assert(checkFolderA === null, "Folder A document permanently deleted from MongoDB");
+
+      // Verify Resources in Folder A are deleted from DB
+      const checkResA = await Resource.findById(resA._id);
+      const checkResMissing = await Resource.findById(resMissing._id);
+      assert(checkResA === null, "Resource A metadata permanently deleted from MongoDB");
+      assert(checkResMissing === null, "Missing-file Resource metadata deleted from MongoDB");
+
+      // Verify physical file for Resource A was deleted from disk
+      assert(!fs.existsSync(testFileAPath), "Resource A physical file permanently deleted from disk");
+
+      // Verify Conversation in Folder A is deleted
+      const checkConvA = await Conversation.findById(convA._id);
+      assert(checkConvA === null, "Conversation A permanently deleted from MongoDB");
+
+      // CRITICAL: Verify Note A was PRESERVED and moved to unfiled (folder: null)
+      const checkNoteA = await Note.findById(noteA._id);
+      assert(checkNoteA !== null, "Note A is safely preserved in MongoDB");
+      assert(checkNoteA.folder === null, "Note A folder is set to null (unfiled)");
+      assert(checkNoteA.title === "Protected Note A", "Note A title is preserved untouched");
+      assert(checkNoteA.content === "<p>Crucial study notes that must not be deleted</p>", "Note A content is preserved untouched");
+      assert(checkNoteA.owner.toString() === user1Id.toString(), "Note A owner is preserved");
+
+      // Verify Folder B and its contents are completely untouched
+      const checkFolderB = await Folder.findById(cascadeFolderB._id);
+      assert(checkFolderB !== null, "Folder B is completely untouched");
+      const checkResB = await Resource.findById(resB._id);
+      assert(checkResB !== null, "Resource B metadata is completely untouched");
+      assert(fs.existsSync(testFileBPath), "Resource B physical file is completely untouched on disk");
+      const checkNoteB = await Note.findById(noteB._id);
+      assert(checkNoteB !== null && checkNoteB.folder.toString() === cascadeFolderB._id.toString(), "Note B remains assigned to Folder B");
+      const checkConvB = await Conversation.findById(convB._id);
+      assert(checkConvB !== null, "Conversation B remains untouched in MongoDB");
+
+      // Verification of retry safety / abort when physical unlink fails
+      console.log("  [Unlink Failure Safety] Verifying atomic abort when disk unlink fails...");
+      const origUnlink = fs.promises.unlink;
+      const cascadeFolderFail = await Folder.create({ name: `Cascade Fail ${Date.now()}`, owner: user1Id });
+      const testFileFailName = `cascade-fail-${Date.now()}.txt`;
+      const testFileFailPath = path.join(uploadDir, testFileFailName);
+      await fs.promises.writeFile(testFileFailPath, "File that will fail to unlink");
+
+      const resFail = await Resource.create({
+        name: "fail_doc.txt",
+        originalName: "fail_doc.txt",
+        storageFilename: testFileFailName,
+        mimeType: "text/plain",
+        size: 30,
+        folder: cascadeFolderFail._id,
+        owner: user1Id
+      });
+
+      const noteFail = await Note.create({
+        title: "Note Under Failing Folder",
+        content: "<p>Should remain in folder</p>",
+        folder: cascadeFolderFail._id,
+        owner: user1Id
+      });
+
+      // Temporarily mock unlink to simulate permission denied EACCES
+      fs.promises.unlink = async (p) => {
+        if (p && p.includes(testFileFailName)) {
+          const e = new Error("Permission denied (EACCES)");
+          e.code = "EACCES";
+          throw e;
+        }
+        return origUnlink(p);
+      };
+
+      try {
+        const failDelRes = await dispatch(folderRoutes, {
+          method: "DELETE",
+          url: `/${cascadeFolderFail._id.toString()}`,
+          params: { id: cascadeFolderFail._id.toString() },
+          session: user1Session
+        });
+
+        assert(failDelRes.status === 500, "Folder deletion with disk unlink failure aborts with HTTP 500");
+        assert(failDelRes.body.message.includes("Folder deletion aborted"), "Returns clear integrity abort message");
+
+        // Verify folder, resource, and note folder assignment are STILL INTACT in DB
+        const checkFolderFail = await Folder.findById(cascadeFolderFail._id);
+        assert(checkFolderFail !== null, "Folder document preserved in DB for retry");
+        const checkResFail = await Resource.findById(resFail._id);
+        assert(checkResFail !== null, "Resource document preserved in DB for retry");
+        const checkNoteFail = await Note.findById(noteFail._id);
+        assert(checkNoteFail.folder.toString() === cascadeFolderFail._id.toString(), "Note remains in folder for retry");
+      } finally {
+        fs.promises.unlink = origUnlink;
+      }
+
+      // Cleanup Phase 5 test documents & files
+      if (fs.existsSync(testFileBPath)) await fs.promises.unlink(testFileBPath).catch(() => {});
+      if (fs.existsSync(testFileFailPath)) await fs.promises.unlink(testFileFailPath).catch(() => {});
+      await Folder.deleteMany({ _id: { $in: [cascadeFolderA._id, cascadeFolderB._id, cascadeFolderFail._id] } });
+      await Resource.deleteMany({ _id: { $in: [resA._id, resMissing._id, resB._id, resFail._id] } });
+      await Note.deleteMany({ _id: { $in: [noteA._id, noteB._id, noteFail._id] } });
+      await Conversation.deleteMany({ _id: { $in: [convA._id, convB._id] } });
 
       // Clean up test documents
       await Folder.deleteMany({ _id: createdFolderId });

@@ -27,6 +27,7 @@ const mongoose = require("mongoose");
 const Conversation = require("./models/Conversation");
 const Folder = require("./models/Folder");
 const Resource = require("./models/Resource");
+const Note = require("./models/Note");
 const chatRoutes = require("./routes/chat");
 
 /**
@@ -593,7 +594,7 @@ async function runTestSuite() {
       const resourceA = await Resource.create({
         name: "photosynthesis_summary.txt",
         originalName: "photosynthesis_summary.txt",
-        storageFilename: "mock-storage-a.txt",
+        storageFilename: `mock-storage-a-${Date.now()}-${Math.random().toString(36).slice(2)}.txt`,
         mimeType: "text/plain",
         size: 1024,
         folder: folderA._id,
@@ -603,14 +604,29 @@ async function runTestSuite() {
       const resourceB = await Resource.create({
         name: "chemistry_lab.pdf",
         originalName: "chemistry_lab.pdf",
-        storageFilename: "mock-storage-b.pdf",
+        storageFilename: `mock-storage-b-${Date.now()}-${Math.random().toString(36).slice(2)}.pdf`,
         mimeType: "application/pdf",
         size: 2048,
         folder: folderB._id,
         owner: userBId
       });
 
-      // User A updates attachments with valid Resource A + Note
+      // Create test notes in MongoDB for folder A (user A) and folder B (user B)
+      const noteA = await Note.create({
+        title: "Lecture 1 Notes",
+        content: "<p>Important lecture points</p>",
+        folder: folderA._id,
+        owner: userAId
+      });
+
+      const noteB = await Note.create({
+        title: "Chemistry Lab Notes",
+        content: "<p>Titration results</p>",
+        folder: folderB._id,
+        owner: userBId
+      });
+
+      // User A updates attachments with valid Resource A + Note A
       const putAttRes = await dispatch(chatRoutes, {
         method: "PUT",
         url: `/conversations/${convAId}/attachments`,
@@ -618,7 +634,7 @@ async function runTestSuite() {
         body: {
           attachments: [
             { type: "resource", itemId: resourceA._id.toString(), name: resourceA.name },
-            { type: "note", itemId: "note_client_1", name: "Lecture 1 Notes" }
+            { type: "note", itemId: noteA._id.toString(), name: noteA.title }
           ]
         },
         session: sessionA
@@ -647,6 +663,21 @@ async function runTestSuite() {
       assert(wrongFolderAttRes.status === 400, "Attaching resource from another folder returns HTTP 400 Bad Request");
       assert(wrongFolderAttRes.body.message.includes("does not belong to this folder"), "Returns clear folder mismatch error message");
 
+      // Cross-folder / cross-owner note rejection: User A tries to attach Note B (which belongs to Folder B / User B)
+      const wrongFolderNoteAttRes = await dispatch(chatRoutes, {
+        method: "PUT",
+        url: `/conversations/${convAId}/attachments`,
+        params: { id: convAId },
+        body: {
+          attachments: [
+            { type: "note", itemId: noteB._id.toString(), name: noteB.title }
+          ]
+        },
+        session: sessionA
+      });
+      assert(wrongFolderNoteAttRes.status === 400, "Attaching note from another folder/owner returns HTTP 400 Bad Request");
+      assert(wrongFolderNoteAttRes.body.message.includes("does not belong to this folder"), "Returns clear folder mismatch error message for note");
+
       // Cross-user isolation: User B tries to update attachments on User A's conversation
       const userBPutAttRes = await dispatch(chatRoutes, {
         method: "PUT",
@@ -664,7 +695,7 @@ async function runTestSuite() {
         params: { id: convAId },
         body: {
           attachments: [
-            { type: "note", itemId: "note_client_1", name: "Lecture 1 Notes" }
+            { type: "note", itemId: noteA._id.toString(), name: noteA.title }
           ]
         },
         session: sessionA
@@ -765,6 +796,7 @@ async function runTestSuite() {
       // Teardown: Clean up all live test documents created
       await Conversation.deleteMany({ _id: { $in: [convAId, convCustomId, convLongId] } });
       await Resource.deleteMany({ _id: { $in: [resourceA._id, resourceB._id] } });
+      await Note.deleteMany({ _id: { $in: [noteA._id, noteB._id] } });
       await Folder.deleteMany({ _id: { $in: [folderA._id, folderB._id] } });
 
       assert(true, "All test conversations and folders cleaned up from test database");

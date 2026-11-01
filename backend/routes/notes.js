@@ -2,6 +2,7 @@ const express = require("express");
 const mongoose = require("mongoose");
 const Note = require("../models/Note");
 const Folder = require("../models/Folder");
+const Conversation = require("../models/Conversation");
 const { requireApiAuth } = require("../middleware/auth");
 
 const router = express.Router();
@@ -377,6 +378,12 @@ router.delete("/:id", async (req, res, next) => {
     if (!deleted) {
       return res.status(404).json({ message: "Note not found." });
     }
+
+    // Prune references to this deleted note from user conversations
+    await Conversation.updateMany(
+      { owner: userId },
+      { $pull: { attachments: { itemId: id, type: "note" } } }
+    );
 
     return res.status(200).json({
       success: true,

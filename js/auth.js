@@ -38,6 +38,7 @@ async function verifyAuthSession() {
         const data = await res.json();
         if (data.authenticated && data.user) {
           localStorage.setItem("currentUser", JSON.stringify(data.user));
+          cleanupLegacyBrowserStorage(data.user);
           window.dispatchEvent(
             new CustomEvent("studyos:authenticated", { detail: data.user })
           );
@@ -207,10 +208,65 @@ function setupLogoutListeners() {
   });
 }
 
+/**
+ * Safely cleans up obsolete browser storage from earlier StudyOS phases:
+ * - Legacy client chat history (studyos_chats_<email>) now persisted in MongoDB.
+ * - Legacy client folders (localStorage.folders) now persisted in MongoDB.
+ * - Legacy client resources IndexedDB ('studyos_resources_db') now persisted in MongoDB & filesystem.
+ *
+ * Explicitly preserves:
+ * - 'currentUser' (active session metadata)
+ * - 'studyos_notes_<email>' (local notes cache / offline notes)
+ * - 'studyos_notes_backup_<email>' (safety backup of pre-migration notes)
+ * - 'studyos_notes_migrated_<email>' (migration status flag)
+ * - Session cookies ('studyos.sid')
+ */
+function cleanupLegacyBrowserStorage(user) {
+  try {
+    if (typeof localStorage !== "undefined") {
+      // 1. Remove legacy chat history key
+      if (user && user.email) {
+        const legacyChatKey = "studyos_chats_" + user.email;
+        if (localStorage.getItem(legacyChatKey) !== null) {
+          localStorage.removeItem(legacyChatKey);
+        }
+      }
+
+      // Also clean any un-namespaced legacy chat keys if present
+      if (localStorage.getItem("studyos_chats") !== null) {
+        localStorage.removeItem("studyos_chats");
+      }
+
+      // 2. Remove legacy client-side folders array
+      if (localStorage.getItem("folders") !== null) {
+        localStorage.removeItem("folders");
+      }
+    }
+
+    // 3. Delete obsolete IndexedDB resource database ('studyos_resources_db')
+    if (typeof window !== "undefined" && window.indexedDB && typeof window.indexedDB.deleteDatabase === "function") {
+      try {
+        const req = window.indexedDB.deleteDatabase("studyos_resources_db");
+        req.onerror = function() {
+          // Non-critical; silently ignored
+        };
+        req.onsuccess = function() {
+          // Successfully purged legacy resources database
+        };
+      } catch (idbErr) {
+        // Silently ignore if blocked or unavailable in private browsing
+      }
+    }
+  } catch (err) {
+    console.warn("StudyOS Auth: Non-critical notice during legacy storage cleanup:", err.message);
+  }
+}
+
 // Expose public auth utilities on window for use by application scripts
 window.StudyOSAuth = {
   verifyAuthSession,
   handleLogout,
+  cleanupLegacyBrowserStorage,
   getCurrentUser: () => {
     try {
       return JSON.parse(localStorage.getItem("currentUser"));

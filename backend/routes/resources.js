@@ -7,6 +7,7 @@ const multer = require("multer");
 
 const Resource = require("../models/Resource");
 const Folder = require("../models/Folder");
+const Conversation = require("../models/Conversation");
 const { requireApiAuth } = require("../middleware/auth");
 
 const router = express.Router();
@@ -358,7 +359,7 @@ router.get("/resources/:id/download", async (req, res, next) => {
 
 /**
  * DELETE /api/resources/:id
- * Delete a resource and remove its binary from disk
+ * Delete a resource, remove its binary from disk, and prune conversation attachments
  */
 router.delete("/resources/:id", async (req, res, next) => {
   try {
@@ -368,7 +369,7 @@ router.delete("/resources/:id", async (req, res, next) => {
       return res.status(400).json({ message: "Invalid resource ID format." });
     }
 
-    const resource = await Resource.findOneAndDelete({
+    const resource = await Resource.findOne({
       _id: id,
       owner: req.session.user.id
     });
@@ -377,17 +378,33 @@ router.delete("/resources/:id", async (req, res, next) => {
       return res.status(404).json({ message: "Resource not found." });
     }
 
-    // Safely remove disk file
+    // Safely remove disk file BEFORE removing database metadata
     const filePath = getSafeFilePath(resource.storageFilename);
     if (filePath) {
       try {
         await fs.promises.unlink(filePath);
       } catch (unlinkErr) {
+        // ENOENT is acceptable: file was already deleted or never created
         if (unlinkErr.code !== "ENOENT") {
           console.error(`StudyOS: Failed to unlink physical file (${filePath}):`, unlinkErr);
+          return res.status(500).json({
+            message: "Failed to delete physical resource file from disk. Metadata preserved for retry."
+          });
         }
       }
     }
+
+    // Delete resource metadata from MongoDB
+    await Resource.deleteOne({
+      _id: id,
+      owner: req.session.user.id
+    });
+
+    // Prune references to this deleted resource from user conversations
+    await Conversation.updateMany(
+      { owner: req.session.user.id },
+      { $pull: { attachments: { itemId: id, type: "resource" } } }
+    );
 
     return res.status(200).json({ message: "Resource deleted successfully." });
   } catch (error) {

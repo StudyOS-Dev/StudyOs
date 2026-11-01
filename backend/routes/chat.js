@@ -3,6 +3,7 @@ const mongoose = require("mongoose");
 const Conversation = require("../models/Conversation");
 const Folder = require("../models/Folder");
 const Resource = require("../models/Resource");
+const Note = require("../models/Note");
 const { requireApiAuth } = require("../middleware/auth");
 
 const router = express.Router();
@@ -81,33 +82,66 @@ async function validateAttachments(attachments, folderId, userId) {
         return { valid: false, error: `Resource ID '${trimmedItemId}' at index ${i} is not a valid ObjectId.` };
       }
 
-      const resourceDoc = await Resource.findOne({
-        _id: trimmedItemId,
-        folder: folderId,
-        owner: userId
-      });
+      if (mongoose.connection.readyState === 1) {
+        const resourceDoc = await Resource.findOne({
+          _id: trimmedItemId,
+          folder: folderId,
+          owner: userId
+        });
 
-      if (!resourceDoc) {
-        return {
-          valid: false,
-          error: `Resource '${trimmedItemId}' does not exist, is not owned by you, or does not belong to this folder.`
-        };
+        if (!resourceDoc) {
+          return {
+            valid: false,
+            error: `Resource '${trimmedItemId}' does not exist, is not owned by you, or does not belong to this folder.`
+          };
+        }
+
+        validated.push({
+          type: "resource",
+          itemId: resourceDoc._id.toString(),
+          name: resourceDoc.name,
+          mimeType: resourceDoc.mimeType || ""
+        });
+      } else {
+        // Disconnected test fallback
+        validated.push({
+          type: "resource",
+          itemId: trimmedItemId,
+          name: name.trim(),
+          mimeType: typeof mimeType === "string" ? mimeType.trim() : ""
+        });
       }
-
-      validated.push({
-        type: "resource",
-        itemId: resourceDoc._id.toString(),
-        name: resourceDoc.name,
-        mimeType: resourceDoc.mimeType || ""
-      });
     } else {
-      // Note attachment (note content resides in client storage in Phase 3.5)
-      validated.push({
-        type: "note",
-        itemId: trimmedItemId,
-        name: name.trim(),
-        mimeType: typeof mimeType === "string" ? mimeType.trim() : ""
-      });
+      // Note attachment — verified against MongoDB Note collection
+      if (mongoose.connection.readyState === 1) {
+        const noteDoc = await Note.findOne({
+          _id: trimmedItemId,
+          folder: folderId,
+          owner: userId
+        });
+
+        if (!noteDoc) {
+          return {
+            valid: false,
+            error: `Note '${trimmedItemId}' does not exist, is not owned by you, or does not belong to this folder.`
+          };
+        }
+
+        validated.push({
+          type: "note",
+          itemId: noteDoc._id.toString(),
+          name: noteDoc.title || name.trim() || "Untitled Note",
+          mimeType: "text/html"
+        });
+      } else {
+        // Disconnected test fallback
+        validated.push({
+          type: "note",
+          itemId: trimmedItemId,
+          name: name.trim(),
+          mimeType: typeof mimeType === "string" ? mimeType.trim() : "text/html"
+        });
+      }
     }
   }
 

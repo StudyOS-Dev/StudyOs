@@ -312,21 +312,25 @@ async function renameFolder(folder) {
 }
 
 /**
- * Delete a folder on the backend
+ * Delete a folder on the backend with cascade notice
  */
 async function deleteFolder(folder) {
     if (isSubmitting || !folder || !folder.id) return;
 
-    let confirmed;
+    let confirmed = false;
+    const confirmMessage = `Are you sure you want to delete "${folder.name}"?\n\n• Uploaded files and resources will be permanently deleted.\n• Conversations and chat history will be permanently deleted.\n• Notes will be safely preserved and moved to Non-filed Notes.\n\nThis action cannot be undone.`;
+
     if (window.StudyOSUI) {
         confirmed = await window.StudyOSUI.confirm({
             title: 'Delete Folder?',
-            message: `Are you sure you want to delete "${folder.name}"? This action cannot be undone.`,
+            message: confirmMessage,
             confirmText: 'Delete Folder',
             cancelText: 'Cancel',
             isDestructive: true,
             icon: 'delete'
         });
+    } else {
+        confirmed = window.confirm(confirmMessage);
     }
     if (!confirmed) return;
 
@@ -350,7 +354,7 @@ async function deleteFolder(folder) {
         renderFolders(searchInput ? searchInput.value : '');
         renderRecentFolders();
         if (window.StudyOSUI) {
-            window.StudyOSUI.toast(`Folder "${folder.name}" deleted.`, 'info');
+            window.StudyOSUI.toast(`Folder "${folder.name}" deleted. Notes preserved in Non-filed Notes.`, 'info');
         }
     } catch (err) {
         console.error('StudyOS Library: Error deleting folder:', err);

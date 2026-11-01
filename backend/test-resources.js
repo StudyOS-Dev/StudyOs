@@ -21,6 +21,7 @@ process.env.NODE_ENV = "test";
 const mongoose = require("mongoose");
 const Resource = require("./models/Resource");
 const Folder = require("./models/Folder");
+const Conversation = require("./models/Conversation");
 const resourceRoutes = require("./routes/resources");
 
 /**
@@ -532,6 +533,124 @@ async function runTestSuite() {
       assert(userAQuery.some(r => r.name === "slides.pptx"), "PPTX resource found in folder listing");
       assert(userAQuery.some(r => r.name === "slides.ppt"), "PPT resource found in folder listing");
       assert(userAQuery.some(r => r.name === "slideshow.ppsx"), "PPSX resource found in folder listing");
+
+      // ----------------------------------------------------
+      // PHASE 5: Resource Deletion Reliability & Attachment Pruning
+      // ----------------------------------------------------
+      console.log("\n  [Phase 5 Resource Deletion] Verifying Deletion Reliability & Conversation Attachment Pruning...");
+
+      // 1. Create a dummy file on disk for User A
+      const testResStorageName = `res-del-test-${Date.now()}.txt`;
+      const testResDiskPath = path.join(resourceRoutes.UPLOAD_DIR, testResStorageName);
+      await fs.promises.writeFile(testResDiskPath, "Resource deletion test file content");
+
+      const delTestResource = await Resource.create({
+        name: "file_to_delete.txt",
+        originalName: "file_to_delete.txt",
+        storageFilename: testResStorageName,
+        mimeType: "text/plain",
+        size: 38,
+        folder: folderA._id,
+        owner: userAId
+      });
+
+      // Create conversation with attachment referencing this resource
+      const testConvWithAtt = await Conversation.create({
+        title: "Chat with Resource Attachment",
+        folder: folderA._id,
+        owner: userAId,
+        attachments: [{
+          type: "resource",
+          itemId: delTestResource._id.toString(),
+          name: delTestResource.name
+        }]
+      });
+
+      assert(testConvWithAtt.attachments.length === 1, "Conversation initialized with 1 resource attachment");
+
+      // DELETE /api/resources/:id
+      const delResResult = await dispatch(resourceRoutes, {
+        method: "DELETE",
+        url: `/resources/${delTestResource._id.toString()}`,
+        params: { id: delTestResource._id.toString() },
+        session: { user: { id: userAId.toString(), email: "studentA@studyos.local" } }
+      });
+
+      assert(delResResult.status === 200, "DELETE /api/resources/:id returns HTTP 200 OK");
+      assert(!fs.existsSync(testResDiskPath), "Physical file was deleted from disk prior to or upon completion");
+      const checkResInDb = await Resource.findById(delTestResource._id);
+      assert(checkResInDb === null, "Resource metadata was removed from MongoDB");
+
+      // Verify conversation attachment was pruned
+      const checkConvPruned = await Conversation.findById(testConvWithAtt._id);
+      assert(checkConvPruned.attachments.length === 0, "Conversation attachment was pruned automatically when resource was deleted");
+
+      // 2. Test ENOENT tolerance: delete resource whose file is already missing
+      const missingFileStorageName = `res-missing-${Date.now()}.txt`;
+      const delMissingResource = await Resource.create({
+        name: "missing_file.txt",
+        originalName: "missing_file.txt",
+        storageFilename: missingFileStorageName,
+        mimeType: "text/plain",
+        size: 20,
+        folder: folderA._id,
+        owner: userAId
+      });
+
+      const delMissingResult = await dispatch(resourceRoutes, {
+        method: "DELETE",
+        url: `/resources/${delMissingResource._id.toString()}`,
+        params: { id: delMissingResource._id.toString() },
+        session: { user: { id: userAId.toString(), email: "studentA@studyos.local" } }
+      });
+      assert(delMissingResult.status === 200, "DELETE resource with missing file (ENOENT) returns HTTP 200 OK");
+      const checkMissingInDb = await Resource.findById(delMissingResource._id);
+      assert(checkMissingInDb === null, "Resource metadata deleted cleanly despite missing file on disk");
+
+      // 3. Test unlink failure abort: if unlink fails with EACCES, preserve metadata and return 500
+      const failStorageName = `res-fail-${Date.now()}.txt`;
+      const failDiskPath = path.join(resourceRoutes.UPLOAD_DIR, failStorageName);
+      await fs.promises.writeFile(failDiskPath, "Fail file content");
+
+      const delFailResource = await Resource.create({
+        name: "fail_file.txt",
+        originalName: "fail_file.txt",
+        storageFilename: failStorageName,
+        mimeType: "text/plain",
+        size: 17,
+        folder: folderA._id,
+        owner: userAId
+      });
+
+      const origResUnlink = fs.promises.unlink;
+      fs.promises.unlink = async (p) => {
+        if (p && p.includes(failStorageName)) {
+          const err = new Error("EACCES: permission denied");
+          err.code = "EACCES";
+          throw err;
+        }
+        return origResUnlink(p);
+      };
+
+      try {
+        const failDelRes = await dispatch(resourceRoutes, {
+          method: "DELETE",
+          url: `/resources/${delFailResource._id.toString()}`,
+          params: { id: delFailResource._id.toString() },
+          session: { user: { id: userAId.toString(), email: "studentA@studyos.local" } }
+        });
+
+        assert(failDelRes.status === 500, "DELETE resource when unlink fails aborts with HTTP 500");
+        const checkFailInDb = await Resource.findById(delFailResource._id);
+        assert(checkFailInDb !== null, "Resource metadata preserved in MongoDB for safe retry");
+      } finally {
+        fs.promises.unlink = origResUnlink;
+      }
+
+      // Clean up Phase 5 fixtures
+      if (fs.existsSync(failDiskPath)) await fs.promises.unlink(failDiskPath).catch(() => {});
+      await Resource.deleteOne({ _id: delFailResource._id });
+      await Conversation.deleteOne({ _id: testConvWithAtt._id });
 
       // Cleanup live test documents
       await Resource.deleteMany({ _id: { $in: [resA._id, resPptx._id, resPpt._id, resPpsx._id] } });
