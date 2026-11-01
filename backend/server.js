@@ -12,6 +12,7 @@ const authRoutes = require("./routes/auth");
 const folderRoutes = require("./routes/folders");
 const resourceRoutes = require("./routes/resources");
 const chatRoutes = require("./routes/chat");
+const noteRoutes = require("./routes/notes");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -45,9 +46,9 @@ app.use(
   })
 );
 
-// Body parser
-app.use(express.json({ limit: "50kb" }));
-app.use(express.urlencoded({ extended: true, limit: "50kb" }));
+// Body parser (supports rich notes, pasted images, and migration payloads)
+app.use(express.json({ limit: "50mb" }));
+app.use(express.urlencoded({ extended: true, limit: "50mb" }));
 
 // Server-side session configuration backed by MongoDB Atlas
 app.use(
@@ -125,6 +126,9 @@ app.use("/api", resourceRoutes);
 
 // Mount chat API
 app.use("/api", chatRoutes);
+
+// Mount notes API
+app.use("/api/notes", noteRoutes);
 
 // Health check endpoint
 app.get("/api/health", (req, res) => {

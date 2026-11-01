@@ -109,8 +109,27 @@ document.addEventListener("DOMContentLoaded", async () => {
     let navigationFolder = null; // Cached folder metadata ({ id, name })
     let autoSaveTimeout = null;
     let isSaving = false;
+    let pendingSave = false; // Edits occurred while a save request was in flight
+    let activeSavePromise = null; // Shared promise for in-flight save operations
     let hasUnsavedChanges = false;
     let savedSelectionRange = null; // Stores cursor position across modal/toolbar clicks
+
+    /**
+     * Synchronize the browser URL address bar with the current note ID
+     * so that refreshing the browser retains the exact active note.
+     */
+    function updateUrlNoteId(noteId) {
+        if (!noteId || typeof window === "undefined" || !window.history || !window.history.replaceState) return;
+        try {
+            const url = new URL(window.location.href);
+            if (url.searchParams.get("id") !== noteId) {
+                url.searchParams.set("id", noteId);
+                window.history.replaceState({ noteId }, "", url.toString());
+            }
+        } catch (e) {
+            console.warn("StudyOS: Could not update URL note parameter:", e);
+        }
+    }
 
     // ----------------------------------------------------
     // 4. INITIALIZATION & URL PARAMETER HANDLING
@@ -226,6 +245,9 @@ document.addEventListener("DOMContentLoaded", async () => {
         currentNote = note;
         hasUnsavedChanges = false;
 
+        // Synchronize browser URL parameter with the active note
+        updateUrlNoteId(note.id);
+
         // Set inputs without triggering input events
         noteTitleInput.value = note.title || "";
         editorBody.innerHTML = note.content || "<p></p>";
@@ -318,7 +340,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
 
     // ----------------------------------------------------
-    // 6. AUTO-SAVE & MANUAL SAVE (Race-Condition Protected)
+    // 6. AUTO-SAVE & MANUAL SAVE (Race-Condition & Queue Protected)
     // ----------------------------------------------------
     function triggerAutoSave() {
         hasUnsavedChanges = true;
@@ -326,6 +348,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
         if (autoSaveTimeout) {
             clearTimeout(autoSaveTimeout);
+            autoSaveTimeout = null;
         }
 
         autoSaveTimeout = setTimeout(() => {
@@ -333,36 +356,98 @@ document.addEventListener("DOMContentLoaded", async () => {
         }, 800);
     }
 
+    /**
+     * Flush any pending debounced autosave immediately.
+     * Used on blur, visibilitychange, beforeunload, and note switching.
+     */
+    function flushPendingSave() {
+        if (autoSaveTimeout) {
+            clearTimeout(autoSaveTimeout);
+            autoSaveTimeout = null;
+        }
+        if (hasUnsavedChanges || pendingSave) {
+            saveCurrentNote();
+        }
+    }
+
+    /**
+     * Persist current note title and content to MongoDB.
+     * Fully protected against:
+     * - In-flight collision: If user types while a PATCH is in flight, queued via pendingSave
+     * - Stale closures: Does not overwrite active DOM content with server response
+     * - Concurrency: Callers can await the active save promise
+     */
     async function saveCurrentNote() {
-        if (!currentNote || isSaving) return;
-        isSaving = true;
-        setSaveStatus("Saving");
+        if (!currentNote) return null;
+
+        // If a save is already in flight, queue a follow-up save and return the active promise
+        if (isSaving) {
+            pendingSave = true;
+            return activeSavePromise;
+        }
+
+        // Clear debounce timer since we are executing save now
+        if (autoSaveTimeout) {
+            clearTimeout(autoSaveTimeout);
+            autoSaveTimeout = null;
+        }
 
         const targetId = currentNote.id;
         const updatedTitle = noteTitleInput.value.trim() || "Untitled Note";
         const updatedContent = editorBody.innerHTML;
 
-        try {
-            const updated = await window.NotesService.updateNote(targetId, {
-                title: updatedTitle,
-                content: updatedContent
-            });
-
-            // Prevent race condition: only apply if user hasn't switched to a different note while saving
-            if (updated && currentNote && currentNote.id === targetId) {
-                currentNote = updated;
-                hasUnsavedChanges = false;
-                setSaveStatus("Saved");
-                updateLastEditedLabel(currentNote.updatedAt);
-                breadcrumbNoteEl.textContent = currentNote.title;
-                await renderNotesDrawerList();
-            }
-        } catch (e) {
-            console.error("StudyOS: Error saving note", e);
-            setSaveStatus("Unsaved");
-        } finally {
-            isSaving = false;
+        // Fast-path: if marked saved and nothing has changed, skip redundant network call
+        if (!hasUnsavedChanges && !pendingSave && updatedTitle === currentNote.title && updatedContent === currentNote.content) {
+            setSaveStatus("Saved");
+            return currentNote;
         }
+
+        isSaving = true;
+        setSaveStatus("Saving");
+
+        activeSavePromise = (async () => {
+            try {
+                const updated = await window.NotesService.updateNote(targetId, {
+                    title: updatedTitle,
+                    content: updatedContent
+                });
+
+                // Prevent race condition: only apply if user hasn't switched to a different note while saving
+                if (updated && currentNote && currentNote.id === targetId) {
+                    currentNote.title = updated.title;
+                    currentNote.content = updated.content;
+                    currentNote.updatedAt = updated.updatedAt;
+                    currentNote.folderId = updated.folderId;
+
+                    updateLastEditedLabel(currentNote.updatedAt);
+                    breadcrumbNoteEl.textContent = currentNote.title;
+
+                    // Only mark Saved if no new keystrokes queued up while in flight
+                    if (!pendingSave) {
+                        hasUnsavedChanges = false;
+                        setSaveStatus("Saved");
+                    }
+
+                    await renderNotesDrawerList();
+                    return updated;
+                }
+                return updated;
+            } catch (e) {
+                console.error("StudyOS: Error saving note", e);
+                setSaveStatus("Unsaved");
+                throw e;
+            } finally {
+                isSaving = false;
+                activeSavePromise = null;
+                // If user edited while this request was in flight, immediately run queued save
+                if (pendingSave) {
+                    pendingSave = false;
+                    await saveCurrentNote();
+                }
+            }
+        })();
+
+        return activeSavePromise;
     }
 
     // ----------------------------------------------------
@@ -480,6 +565,54 @@ document.addEventListener("DOMContentLoaded", async () => {
             triggerAutoSave();
         });
 
+        // Flush pending changes on blur so clicking outside or switching apps saves immediately
+        noteTitleInput.addEventListener("blur", flushPendingSave);
+        editorBody.addEventListener("blur", flushPendingSave);
+
+        // Flush changes when switching browser tabs or minimizing
+        document.addEventListener("visibilitychange", () => {
+            if (document.visibilityState === "hidden") {
+                flushPendingSave();
+            }
+        });
+
+        // Flush changes on window unload or page refresh
+        window.addEventListener("beforeunload", () => {
+            flushPendingSave();
+        });
+        window.addEventListener("pagehide", () => {
+            flushPendingSave();
+        });
+
+        // Intercept back / close links to ensure unsaved edits are saved before navigating
+        const closeEditorBtn = document.querySelector('a[title*="Back to"]');
+        if (closeEditorBtn) {
+            closeEditorBtn.addEventListener("click", async (e) => {
+                if (hasUnsavedChanges || isSaving || autoSaveTimeout || pendingSave) {
+                    e.preventDefault();
+                    const dest = closeEditorBtn.href;
+                    try {
+                        await saveCurrentNote();
+                    } catch (_) {}
+                    window.location.href = dest;
+                }
+            });
+        }
+
+        if (breadcrumbFolderEl) {
+            breadcrumbFolderEl.addEventListener("click", async (e) => {
+                const anchor = e.target.closest("a");
+                if (anchor && (hasUnsavedChanges || isSaving || autoSaveTimeout || pendingSave)) {
+                    e.preventDefault();
+                    const dest = anchor.href;
+                    try {
+                        await saveCurrentNote();
+                    } catch (_) {}
+                    window.location.href = dest;
+                }
+            });
+        }
+
         // Track cursor/selection changes
         editorBody.addEventListener("keyup", saveSelection);
         editorBody.addEventListener("mouseup", saveSelection);
@@ -487,8 +620,13 @@ document.addEventListener("DOMContentLoaded", async () => {
 
         // Save button
         if (saveBtn) {
-            saveBtn.addEventListener("click", () => {
-                saveCurrentNote();
+            saveBtn.addEventListener("click", async () => {
+                try {
+                    await saveCurrentNote();
+                    showToast("Note saved");
+                } catch (e) {
+                    showToast("Failed to save note. Check connection.");
+                }
             });
         }
 
@@ -657,10 +795,21 @@ document.addEventListener("DOMContentLoaded", async () => {
             `;
 
             item.addEventListener("click", async () => {
-                if (hasUnsavedChanges) {
+                // If user clicks the currently active note, keep it active without reloading
+                if (currentNote && currentNote.id === note.id) {
+                    if (window.innerWidth < 1024) {
+                        closeNotesDrawer();
+                    }
+                    return;
+                }
+
+                if (hasUnsavedChanges || isSaving || autoSaveTimeout || pendingSave) {
                     await saveCurrentNote();
                 }
-                await loadNoteIntoEditor(note);
+
+                // Fetch fresh note from service before loading into editor
+                const freshNote = await window.NotesService.getNoteById(note.id);
+                await loadNoteIntoEditor(freshNote || note);
                 if (window.innerWidth < 1024) {
                     closeNotesDrawer();
                 }
@@ -685,7 +834,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
 
     async function handleCreateNewNote() {
-        if (hasUnsavedChanges) {
+        if (hasUnsavedChanges || isSaving || autoSaveTimeout || pendingSave) {
             await saveCurrentNote();
         }
 
@@ -745,6 +894,9 @@ document.addEventListener("DOMContentLoaded", async () => {
             actionDuplicateBtn.addEventListener("click", async () => {
                 overflowMenuDropdown.classList.add("hidden");
                 if (!currentNote) return;
+                if (hasUnsavedChanges || isSaving || autoSaveTimeout || pendingSave) {
+                    await saveCurrentNote();
+                }
                 const duplicate = await window.NotesService.duplicateNote(currentNote.id);
                 if (duplicate) {
                     await loadNoteIntoEditor(duplicate);
@@ -758,6 +910,9 @@ document.addEventListener("DOMContentLoaded", async () => {
         if (actionMoveBtn) {
             actionMoveBtn.addEventListener("click", async () => {
                 overflowMenuDropdown.classList.add("hidden");
+                if (hasUnsavedChanges || isSaving || autoSaveTimeout || pendingSave) {
+                    await saveCurrentNote();
+                }
                 await openMoveModal();
             });
         }
@@ -840,9 +995,12 @@ document.addEventListener("DOMContentLoaded", async () => {
 
         // Convert Note to Folder
         if (actionConvertBtn) {
-            actionConvertBtn.addEventListener("click", () => {
+            actionConvertBtn.addEventListener("click", async () => {
                 overflowMenuDropdown.classList.add("hidden");
                 if (!currentNote) return;
+                if (hasUnsavedChanges || isSaving || autoSaveTimeout || pendingSave) {
+                    await saveCurrentNote();
+                }
                 convertFolderNameInput.value = currentNote.title || "New Folder";
                 convertModal.classList.remove("hidden");
             });
