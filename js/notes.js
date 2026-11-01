@@ -106,6 +106,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     // ----------------------------------------------------
     let currentNote = null;
     let navigationFolderId = null; // Explicit originating folder context (null = Library / Smart Notes)
+    let navigationFolder = null; // Cached folder metadata ({ id, name })
     let autoSaveTimeout = null;
     let isSaving = false;
     let hasUnsavedChanges = false;
@@ -119,10 +120,43 @@ document.addEventListener("DOMContentLoaded", async () => {
         const requestedNoteId = urlParams.get("id");
         const requestedFolderId = urlParams.get("folderId");
 
-        // Validate requestedFolderId against existing user folders
-        const userFolders = await window.NotesService.getFolders();
-        const matchedFolder = requestedFolderId ? userFolders.find(f => f.id === requestedFolderId) : null;
-        navigationFolderId = matchedFolder ? matchedFolder.id : null;
+        let requestedFolderError = null;
+        let userFolders = [];
+
+        // Validate requestedFolderId against authenticated user's MongoDB folders
+        if (requestedFolderId) {
+            try {
+                userFolders = await window.NotesService.getFolders();
+                const matchedFolder = userFolders.find(f => f.id === requestedFolderId);
+                if (matchedFolder) {
+                    navigationFolderId = matchedFolder.id;
+                    navigationFolder = matchedFolder;
+                } else {
+                    // Folder requested but not found in user's folders (deleted or unauthorized)
+                    requestedFolderError = "notFound";
+                    navigationFolderId = null;
+                    navigationFolder = null;
+                }
+            } catch (err) {
+                console.error("StudyOS: Error verifying folder with backend:", err);
+                requestedFolderError = "networkError";
+                // Do NOT silently treat a failed network request as an unfiled note.
+                // Preserve requestedFolderId so back navigation and folder context remain intact.
+                navigationFolderId = requestedFolderId;
+                navigationFolder = {
+                    id: requestedFolderId,
+                    name: "Folder"
+                };
+            }
+        } else {
+            navigationFolderId = null;
+            navigationFolder = null;
+            try {
+                userFolders = await window.NotesService.getFolders();
+            } catch (err) {
+                console.warn("StudyOS: Non-blocking error preloading folders:", err);
+            }
+        }
 
         const allNotes = await window.NotesService.getAllNotes();
 
@@ -165,6 +199,23 @@ document.addEventListener("DOMContentLoaded", async () => {
         setupKeyboardShortcuts();
         setupModalEvents();
         setupAIAssistant();
+
+        // Give clear UI feedback if folder verification encountered issues
+        if (requestedFolderError === "notFound") {
+            const notFoundMsg = "The requested folder could not be found or has been deleted.";
+            if (window.StudyOSUI) {
+                window.StudyOSUI.toast(notFoundMsg, "warning", 5000);
+            } else {
+                showToast(notFoundMsg, 5000);
+            }
+        } else if (requestedFolderError === "networkError") {
+            const netMsg = "Unable to connect to folder server. Offline mode: changes are saved locally.";
+            if (window.StudyOSUI) {
+                window.StudyOSUI.toast(netMsg, "warning", 5000);
+            } else {
+                showToast(netMsg, 5000);
+            }
+        }
     }
 
     // ----------------------------------------------------
@@ -195,8 +246,15 @@ document.addEventListener("DOMContentLoaded", async () => {
 
         // Originating folder navigation context takes precedence
         if (navigationFolderId) {
-            const folders = await window.NotesService.getFolders();
-            const folder = folders.find(f => f.id === navigationFolderId);
+            let folder = navigationFolder;
+            if (!folder || folder.id !== navigationFolderId) {
+                try {
+                    const folders = await window.NotesService.getFolders();
+                    folder = folders.find(f => f.id === navigationFolderId);
+                    if (folder) navigationFolder = folder;
+                } catch (_) {}
+            }
+
             if (folder) {
                 // When opened inside a folder context, breadcrumb returns to folder-notes.html
                 breadcrumbFolderEl.innerHTML = `
@@ -706,17 +764,26 @@ document.addEventListener("DOMContentLoaded", async () => {
 
         async function openMoveModal() {
             if (!moveFolderSelect) return;
-            const folders = await window.NotesService.getFolders();
-            moveFolderSelect.innerHTML = `<option value="">-- No Folder (Unfiled Library) --</option>`;
-
-            folders.forEach(f => {
-                const isSelected = currentNote && currentNote.folderId === f.id;
-                moveFolderSelect.innerHTML += `
-                    <option value="${f.id}" ${isSelected ? "selected" : ""}>📁 ${escapeHTML(f.name)}</option>
-                `;
-            });
-
+            moveFolderSelect.innerHTML = `<option value="">Loading folders from server...</option>`;
             moveModal.classList.remove("hidden");
+
+            try {
+                const folders = await window.NotesService.getFolders();
+                moveFolderSelect.innerHTML = `<option value="">-- No Folder (Unfiled Library) --</option>`;
+
+                folders.forEach(f => {
+                    const isSelected = currentNote && currentNote.folderId === f.id;
+                    moveFolderSelect.innerHTML += `
+                        <option value="${f.id}" ${isSelected ? "selected" : ""}>📁 ${escapeHTML(f.name)}</option>
+                    `;
+                });
+            } catch (err) {
+                console.error("StudyOS: Error loading folders for move modal:", err);
+                moveFolderSelect.innerHTML = `<option value="">-- Error loading folders --</option>`;
+                if (window.StudyOSUI) {
+                    window.StudyOSUI.toast("Failed to load folders from server.", "error");
+                }
+            }
         }
 
         if (moveModalClose) {
@@ -751,13 +818,20 @@ document.addEventListener("DOMContentLoaded", async () => {
                     });
                 }
 
-                if (name) {
-                    const newFolder = await window.NotesService.createFolder(name);
-                    if (newFolder) {
-                        await openMoveModal(); // Refresh dropdown
-                        moveFolderSelect.value = newFolder.id;
+                if (name && name.trim()) {
+                    try {
+                        const newFolder = await window.NotesService.createFolder(name.trim());
+                        if (newFolder) {
+                            await openMoveModal(); // Refresh dropdown with updated MongoDB folders
+                            moveFolderSelect.value = newFolder.id;
+                            if (window.StudyOSUI) {
+                                window.StudyOSUI.toast(`Folder "${newFolder.name}" created!`, "success");
+                            }
+                        }
+                    } catch (err) {
+                        console.error("StudyOS: Error creating folder inline:", err);
                         if (window.StudyOSUI) {
-                            window.StudyOSUI.toast(`Folder "${newFolder.name}" created!`, "success");
+                            window.StudyOSUI.toast(`Could not create folder: ${err.message}`, "error");
                         }
                     }
                 }
@@ -790,12 +864,18 @@ document.addEventListener("DOMContentLoaded", async () => {
                     const folderName = convertFolderNameInput.value.trim() || currentNote.title || "Untitled Folder";
                     const result = await window.NotesService.convertNoteToFolder(currentNote.id, folderName);
                     
+                    // Switch editor folder context to the newly created MongoDB folder
+                    navigationFolderId = result.folder.id;
+                    navigationFolder = result.folder;
+
                     convertModal.classList.add("hidden");
                     await loadNoteIntoEditor(result.note);
                     await renderNotesDrawerList();
 
-                    showToast(`Converted! Note is now inside folder "${escapeHTML(folderName)}". <a href="folder-notes.html?id=${result.folder.id}" class="underline font-semibold ml-2">Open Folder Notes →</a>`, 5000);
+                    const successHtml = `Converted! Note is now inside folder "${escapeHTML(result.folder.name)}". <a href="folder-notes.html?id=${encodeURIComponent(result.folder.id)}" class="underline font-semibold ml-2">Open Folder Notes →</a>`;
+                    showToast(successHtml, 5000);
                 } catch (err) {
+                    console.error("StudyOS: Error converting note:", err);
                     if (window.StudyOSUI) {
                         StudyOSUI.toast("Error converting note: " + err.message, "error");
                     } else {

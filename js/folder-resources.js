@@ -151,9 +151,9 @@ document.addEventListener('DOMContentLoaded', async () => {
             return;
         }
 
-        if (!window.ResourcesService || !window.ResourcesService.isIndexedDBAvailable()) {
+        if (!window.ResourcesService) {
             resourcesLoading.classList.add('hidden');
-            showErrorBanner('IndexedDB is not supported or is disabled in your browser. Resources cannot be loaded or saved.');
+            showErrorBanner('Resources service is not available. Please refresh the page.');
             return;
         }
 
@@ -254,13 +254,17 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         // Generate top preview element
         let previewHtml = '';
-        if (category === 'image' && resource.blob) {
+        if (category === 'image') {
             try {
-                const objectUrl = URL.createObjectURL(resource.blob);
-                thumbnailUrls.push(objectUrl);
+                const imgSrc = resource.blob
+                    ? URL.createObjectURL(resource.blob)
+                    : (resource.previewUrl || (window.ResourcesService.getPreviewUrl ? window.ResourcesService.getPreviewUrl(resource.id) : `/api/resources/${resource.id}/preview`));
+                if (resource.blob) {
+                    thumbnailUrls.push(imgSrc);
+                }
                 previewHtml = `
                     <div class="h-32 w-full bg-surface-container-lowest/80 relative overflow-hidden flex items-center justify-center">
-                        <img src="${objectUrl}" alt="${escapeHTML(resource.name)}" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" loading="lazy">
+                        <img src="${imgSrc}" alt="${escapeHTML(resource.name)}" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" loading="lazy">
                         <div class="absolute top-2 right-2 px-1.5 py-0.5 rounded bg-black/60 backdrop-blur-sm text-[10px] font-mono text-white/90 uppercase">
                             IMG
                         </div>
@@ -471,29 +475,49 @@ document.addEventListener('DOMContentLoaded', async () => {
         previewViewport.innerHTML = '';
 
         // Generate content based on file category
-        if (category === 'image' && resource.blob) {
-            previewObjectUrl = URL.createObjectURL(resource.blob);
+        if (category === 'image') {
+            const imgSrc = resource.blob
+                ? URL.createObjectURL(resource.blob)
+                : (resource.previewUrl || (window.ResourcesService.getPreviewUrl ? window.ResourcesService.getPreviewUrl(resource.id) : `/api/resources/${resource.id}/preview`));
+            if (resource.blob) {
+                previewObjectUrl = imgSrc;
+            }
             previewViewport.innerHTML = `
                 <div class="max-h-[70vh] flex items-center justify-center p-2">
-                    <img src="${previewObjectUrl}" alt="${escapeHTML(resource.name)}" class="max-h-[68vh] max-w-full rounded-xl object-contain shadow-xl">
+                    <img src="${imgSrc}" alt="${escapeHTML(resource.name)}" class="max-h-[68vh] max-w-full rounded-xl object-contain shadow-xl">
                 </div>
             `;
-        } else if (category === 'pdf' && resource.blob) {
-            previewObjectUrl = URL.createObjectURL(resource.blob);
+        } else if (category === 'pdf') {
+            const pdfSrc = resource.blob
+                ? URL.createObjectURL(resource.blob)
+                : (resource.previewUrl || (window.ResourcesService.getPreviewUrl ? window.ResourcesService.getPreviewUrl(resource.id) : `/api/resources/${resource.id}/preview`));
+            if (resource.blob) {
+                previewObjectUrl = pdfSrc;
+            }
             previewViewport.innerHTML = `
                 <div class="w-full h-[65vh] flex flex-col">
-                    <iframe src="${previewObjectUrl}#toolbar=1" class="w-full flex-1 rounded-xl border border-outline-variant/30 bg-white"></iframe>
+                    <iframe src="${pdfSrc}#toolbar=1" class="w-full flex-1 rounded-xl border border-outline-variant/30 bg-white"></iframe>
                     <div class="mt-2 text-center">
-                        <a href="${previewObjectUrl}" target="_blank" rel="noopener noreferrer" class="text-xs text-primary hover:underline inline-flex items-center gap-1 font-label-md">
+                        <a href="${pdfSrc}" target="_blank" rel="noopener noreferrer" class="text-xs text-primary hover:underline inline-flex items-center gap-1 font-label-md">
                             <span class="material-symbols-outlined text-[14px]">open_in_new</span>
                             <span>Open PDF in separate tab</span>
                         </a>
                     </div>
                 </div>
             `;
-        } else if ((category === 'text' || category === 'markdown') && resource.blob) {
+        } else if (category === 'text' || category === 'markdown') {
             try {
-                const textContent = await resource.blob.text();
+                let textContent = '';
+                if (resource.blob) {
+                    textContent = await resource.blob.text();
+                } else {
+                    const previewUrl = resource.previewUrl || (window.ResourcesService.getPreviewUrl ? window.ResourcesService.getPreviewUrl(resource.id) : `/api/resources/${resource.id}/preview`);
+                    const res = await fetch(previewUrl, { credentials: 'same-origin' });
+                    if (!res.ok) {
+                        throw new Error('Failed to load text preview');
+                    }
+                    textContent = await res.text();
+                }
                 previewViewport.innerHTML = `
                     <div class="w-full h-[60vh] flex flex-col">
                         <pre class="flex-1 w-full p-4 rounded-xl bg-surface-container-lowest/90 border border-outline-variant/20 overflow-auto font-mono text-xs text-on-surface leading-relaxed whitespace-pre-wrap select-text">${escapeHTML(textContent)}</pre>

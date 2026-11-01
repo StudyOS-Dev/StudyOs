@@ -10,6 +10,7 @@ const helmet = require("helmet");
 
 const authRoutes = require("./routes/auth");
 const folderRoutes = require("./routes/folders");
+const resourceRoutes = require("./routes/resources");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -117,6 +118,9 @@ app.use("/api/auth", authLimiter, authRoutes);
 
 // Mount folders API
 app.use("/api/folders", folderRoutes);
+
+// Mount resources API
+app.use("/api", resourceRoutes);
 
 // Health check endpoint
 app.get("/api/health", (req, res) => {

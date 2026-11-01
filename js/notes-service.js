@@ -2,17 +2,13 @@
  * StudyOS - Smart Notes Data Service (Asynchronous Architecture)
  * 
  * Centralizes all data operations for notes and folders using Promise-based methods.
- * UI controllers await these service methods, ensuring the frontend architecture is
- * ready for a seamless drop-in transition to a Node.js / Express / MongoDB REST API:
+ * Folders are integrated directly with the authenticated MongoDB API (/api/folders).
+ * Note content remains safely persisted in user-scoped localStorage (studyos_notes_<email>).
  * 
- *   GET    /api/notes            -> getAllNotes()
- *   GET    /api/notes?folder=id  -> getNotesByFolder(folderId)
- *   GET    /api/notes/:id        -> getNoteById(id)
- *   POST   /api/notes            -> createNote(data)
- *   PUT    /api/notes/:id        -> updateNote(id, data)
- *   DELETE /api/notes/:id        -> deleteNote(id)
- *   POST   /api/notes/:id/dup    -> duplicateNote(id)
- *   POST   /api/notes/:id/convert-> convertNoteToFolder(id, folderName)
+ * Folder API endpoints integrated:
+ *   GET    /api/folders          -> getFolders()
+ *   GET    /api/folders/:id      -> getFolderById(id)
+ *   POST   /api/folders          -> createFolder(name)
  */
 
 (function (window) {
@@ -269,53 +265,116 @@
     }
 
     /**
-     * Retrieve all folders for the current user from StudyOS folders storage.
+     * Retrieve all folders for the authenticated user from the MongoDB Folder API.
      * @returns {Promise<Array>}
      */
     async function getFolders() {
-        const email = getUserEmail();
         try {
-            const allFolders = JSON.parse(localStorage.getItem('folders')) || {};
-            return Promise.resolve(allFolders[email] || []);
+            const res = await fetch('/api/folders', {
+                method: 'GET',
+                headers: { 'Accept': 'application/json' },
+                credentials: 'same-origin'
+            });
+
+            if (res.status === 401) {
+                console.warn('StudyOS NotesService: Session unauthenticated.');
+                return [];
+            }
+
+            if (!res.ok) {
+                let errorMsg = `Server error ${res.status}`;
+                try {
+                    const errData = await res.json();
+                    if (errData && errData.message) errorMsg = errData.message;
+                } catch (_) {}
+                throw new Error(errorMsg);
+            }
+
+            const data = await res.json();
+            return Array.isArray(data.folders) ? data.folders : [];
         } catch (e) {
-            console.error('Error fetching folders:', e);
-            return Promise.resolve([]);
+            console.error('StudyOS NotesService: Error fetching folders from MongoDB:', e);
+            throw e;
         }
     }
 
     /**
-     * Save folders array back to existing StudyOS storage.
-     * @param {Array} foldersArray
-     */
-    function saveFolders(foldersArray) {
-        const email = getUserEmail();
-        try {
-            const allFolders = JSON.parse(localStorage.getItem('folders')) || {};
-            allFolders[email] = foldersArray;
-            localStorage.setItem('folders', JSON.stringify(allFolders));
-        } catch (e) {
-            console.error('Error saving folders:', e);
-        }
-    }
-
-    /**
-     * Create a new folder in StudyOS.
-     * @param {string} name
+     * Retrieve a single folder by ID from the MongoDB Folder API.
+     * @param {string} folderId
      * @returns {Promise<Object|null>}
      */
+    async function getFolderById(folderId) {
+        if (!folderId || typeof folderId !== 'string') return null;
+
+        try {
+            const res = await fetch(`/api/folders/${encodeURIComponent(folderId)}`, {
+                method: 'GET',
+                headers: { 'Accept': 'application/json' },
+                credentials: 'same-origin'
+            });
+
+            if (res.status === 404 || res.status === 400 || res.status === 401) {
+                return null;
+            }
+
+            if (!res.ok) {
+                let errorMsg = `Server error ${res.status}`;
+                try {
+                    const errData = await res.json();
+                    if (errData && errData.message) errorMsg = errData.message;
+                } catch (_) {}
+                throw new Error(errorMsg);
+            }
+
+            const data = await res.json();
+            return data.folder || data;
+        } catch (e) {
+            console.error('StudyOS NotesService: Error fetching folder by ID:', e);
+            throw e;
+        }
+    }
+
+    /**
+     * Deprecated: Folders are now stored in MongoDB via /api/folders.
+     * Preserved as a no-op for backward compatibility.
+     * @param {Array} [foldersArray]
+     */
+    function saveFolders(foldersArray) {
+        // No-op: MongoDB is now the single source of truth for folders.
+    }
+
+    /**
+     * Create a new folder in MongoDB via POST /api/folders.
+     * @param {string} name
+     * @returns {Promise<Object>} Created folder object { id, name, ... }
+     */
     async function createFolder(name) {
-        if (!name || !name.trim()) return null;
+        if (!name || typeof name !== 'string' || !name.trim()) {
+            throw new Error('Folder name cannot be empty.');
+        }
         const trimmed = name.trim();
-        const newFolder = {
-            id: 'folder_' + (crypto.randomUUID ? crypto.randomUUID() : Date.now()),
-            name: trimmed,
-            itemCount: 0,
-            lastModified: new Date().toISOString()
-        };
-        const currentFolders = await getFolders();
-        currentFolders.push(newFolder);
-        saveFolders(currentFolders);
-        return newFolder;
+        if (trimmed.length > 100) {
+            throw new Error('Folder name cannot exceed 100 characters.');
+        }
+
+        const res = await fetch('/api/folders', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json'
+            },
+            credentials: 'same-origin',
+            body: JSON.stringify({ name: trimmed })
+        });
+
+        const data = await res.json().catch(() => ({}));
+
+        if (!res.ok) {
+            const errorMsg = data.message || `Failed to create folder (status ${res.status})`;
+            throw new Error(errorMsg);
+        }
+
+        return data.folder || data;
     }
 
     /**
@@ -330,12 +389,11 @@
 
     /**
      * Convert note to folder:
-     * 1. Creates a brand new folder named after the note.
-     * 2. Moves note inside it.
-     * 3. Syncs folder itemCount and timestamps.
+     * 1. Creates a brand new folder in MongoDB via POST /api/folders.
+     * 2. Moves note inside it by updating note.folderId to the new folder's MongoDB ID.
      * @param {string} noteId
      * @param {string} [customFolderName]
-     * @returns {Promise<Object>}
+     * @returns {Promise<Object>} { folder, note }
      */
     async function convertNoteToFolder(noteId, customFolderName) {
         const note = await getNoteById(noteId);
@@ -346,12 +404,11 @@
         const folderName = (customFolderName && customFolderName.trim()) || note.title || 'Untitled Folder';
         
         const newFolder = await createFolder(folderName);
-        if (!newFolder) {
+        if (!newFolder || !newFolder.id) {
             throw new Error('Could not create folder');
         }
 
         const updatedNote = await updateNote(noteId, { folderId: newFolder.id });
-        await syncFolderItems(newFolder.id);
 
         return {
             folder: newFolder,
@@ -360,20 +417,14 @@
     }
 
     /**
-     * Keep folder item count and timestamp synced with notes.
+     * Compute note count for a folder. Does not mutate legacy storage.
      * @param {string} folderId
-     * @returns {Promise<void>}
+     * @returns {Promise<number>}
      */
     async function syncFolderItems(folderId) {
-        if (!folderId) return;
+        if (!folderId) return 0;
         const notes = (await getAllNotes()).filter(n => n.folderId === folderId);
-        const folders = await getFolders();
-        const folder = folders.find(f => f.id === folderId);
-        if (folder) {
-            folder.itemCount = notes.length;
-            folder.lastModified = new Date().toISOString();
-            saveFolders(folders);
-        }
+        return notes.length;
     }
 
     // Expose public asynchronous API on window.NotesService
@@ -386,6 +437,7 @@
         deleteNote,
         duplicateNote,
         getFolders,
+        getFolderById,
         createFolder,
         moveNoteToFolder,
         convertNoteToFolder,
