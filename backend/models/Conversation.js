@@ -40,6 +40,47 @@ messageSchema.set("toJSON", {
   }
 });
 
+const attachmentSchema = new mongoose.Schema(
+  {
+    type: {
+      type: String,
+      required: [true, "Attachment type is required."],
+      enum: {
+        values: ["note", "resource"],
+        message: "Attachment type must be 'note' or 'resource'."
+      }
+    },
+    itemId: {
+      type: String,
+      required: [true, "Item ID is required."],
+      trim: true
+    },
+    name: {
+      type: String,
+      required: [true, "Attachment name is required."],
+      trim: true,
+      maxlength: [200, "Attachment name cannot exceed 200 characters."]
+    },
+    mimeType: {
+      type: String,
+      trim: true,
+      default: ""
+    }
+  },
+  {
+    _id: true,
+    timestamps: false
+  }
+);
+
+attachmentSchema.set("toJSON", {
+  transform: (doc, ret) => {
+    ret.id = ret._id ? ret._id.toString() : undefined;
+    delete ret._id;
+    return ret;
+  }
+});
+
 const conversationSchema = new mongoose.Schema(
   {
     title: {
@@ -69,6 +110,10 @@ const conversationSchema = new mongoose.Schema(
       type: Number,
       default: 0,
       min: [0, "Message count cannot be negative."]
+    },
+    attachments: {
+      type: [attachmentSchema],
+      default: []
     },
     messages: [messageSchema]
   },
@@ -107,6 +152,23 @@ conversationSchema.set("toJSON", {
         }
         return m;
       });
+    }
+
+    // Ensure attachments are cleanly serialized
+    if (Array.isArray(ret.attachments)) {
+      ret.attachments = ret.attachments.map((a) => {
+        if (a && typeof a.toJSON === "function") {
+          return a.toJSON();
+        }
+        if (a && a._id) {
+          const cleanA = { ...a, id: a._id.toString() };
+          delete cleanA._id;
+          return cleanA;
+        }
+        return a;
+      });
+    } else {
+      ret.attachments = [];
     }
 
     delete ret._id;

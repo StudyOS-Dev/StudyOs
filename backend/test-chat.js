@@ -26,6 +26,7 @@ process.env.NODE_ENV = "test";
 const mongoose = require("mongoose");
 const Conversation = require("./models/Conversation");
 const Folder = require("./models/Folder");
+const Resource = require("./models/Resource");
 const chatRoutes = require("./routes/chat");
 
 /**
@@ -179,6 +180,16 @@ async function runTestSuite() {
   });
   assert(deleteConvUnauth.status === 401, "DELETE /api/conversations/:id unauthenticated returns HTTP 401");
 
+  // 7. PUT /api/conversations/:id/attachments unauthenticated
+  const putAttUnauth = await dispatch(chatRoutes, {
+    method: "PUT",
+    url: `/conversations/${validConversationId}/attachments`,
+    params: { id: validConversationId },
+    body: { attachments: [] },
+    session: undefined
+  });
+  assert(putAttUnauth.status === 401, "PUT /api/conversations/:id/attachments unauthenticated returns HTTP 401");
+
   // ----------------------------------------------------
   // TEST SECTION 2: Malformed ObjectId Rejection (HTTP 400)
   // ----------------------------------------------------
@@ -242,7 +253,17 @@ async function runTestSuite() {
   });
   assert(malformedDeleteConv.status === 400, "DELETE conversation with malformed conversation ID returns HTTP 400");
 
-  // 13. isValidObjectId helper rejection of forged hex
+  // 13. PUT /api/conversations/bad-id/attachments
+  const malformedPutAtt = await dispatch(chatRoutes, {
+    method: "PUT",
+    url: "/conversations/bad-conv-id/attachments",
+    params: { id: "bad-conv-id" },
+    body: { attachments: [] },
+    session: mockSession
+  });
+  assert(malformedPutAtt.status === 400, "PUT attachments with malformed conversation ID returns HTTP 400");
+
+  // 14. isValidObjectId helper rejection of forged hex
   assert(!chatRoutes.isValidObjectId("not-24-hex-chars"), "isValidObjectId rejects arbitrary string");
   assert(!chatRoutes.isValidObjectId("12345678901234567890123z"), "isValidObjectId rejects invalid hex characters");
   assert(chatRoutes.isValidObjectId(validFolderId), "isValidObjectId accepts genuine 24-hex ObjectId");
@@ -295,6 +316,23 @@ async function runTestSuite() {
   const overlongContent = "x".repeat(20001);
   assert(overlongContent.length > 20000, "Content with 20,001 characters is detected as overlong");
 
+  // Attachment validation tests
+  const nonArrayAtt = await chatRoutes.validateAttachments("not-an-array", validFolderId, mockUser.id);
+  assert(!nonArrayAtt.valid, "validateAttachments rejects non-array input");
+
+  const invalidTypeAtt = await chatRoutes.validateAttachments([{ type: "audio", itemId: "123", name: "recording" }], validFolderId, mockUser.id);
+  assert(!invalidTypeAtt.valid, "validateAttachments rejects invalid type 'audio'");
+
+  const emptyNameAtt = await chatRoutes.validateAttachments([{ type: "note", itemId: "note_1", name: "" }], validFolderId, mockUser.id);
+  assert(!emptyNameAtt.valid, "validateAttachments rejects attachment with empty name");
+
+  const overlongNameAtt = await chatRoutes.validateAttachments([{ type: "note", itemId: "note_1", name: "a".repeat(201) }], validFolderId, mockUser.id);
+  assert(!overlongNameAtt.valid, "validateAttachments rejects attachment name > 200 characters");
+
+  const validNoteAtt = await chatRoutes.validateAttachments([{ type: "note", itemId: "note_1", name: "Lecture 1 Notes" }], validFolderId, mockUser.id);
+  assert(validNoteAtt.valid, "validateAttachments accepts valid note attachment");
+  assert(validNoteAtt.attachments[0].name === "Lecture 1 Notes", "Preserves valid note attachment name");
+
   // ----------------------------------------------------
   // TEST SECTION 5: Model Schema and toJSON Serialization
   // ----------------------------------------------------
@@ -339,6 +377,7 @@ async function runTestSuite() {
   assert(serialized.messages[0].role === "user", "Embedded message 1 role preserved");
   assert(serialized.messages[1].role === "assistant", "Embedded message 2 role preserved");
   assert(serialized.messages[1].isSimulated === true, "Embedded message 2 isSimulated flag preserved");
+  assert(Array.isArray(serialized.attachments), "toJSON includes serialized attachments array");
 
   // Verify compound index on Conversation schema
   const indexes = Conversation.schema.indexes();
@@ -547,6 +586,101 @@ async function runTestSuite() {
       // Test 11: Cross-user ownership isolation (User B attempting actions on User A's data)
       console.log("\n  [Isolation Tests] Verifying User B cannot access User A's conversations...");
 
+      // Context Attachments Integration Tests
+      console.log("\n  [Context Attachments Tests] Verifying attachments persistence & security...");
+
+      // Create test resources
+      const resourceA = await Resource.create({
+        name: "photosynthesis_summary.txt",
+        originalName: "photosynthesis_summary.txt",
+        storageFilename: "mock-storage-a.txt",
+        mimeType: "text/plain",
+        size: 1024,
+        folder: folderA._id,
+        owner: userAId
+      });
+
+      const resourceB = await Resource.create({
+        name: "chemistry_lab.pdf",
+        originalName: "chemistry_lab.pdf",
+        storageFilename: "mock-storage-b.pdf",
+        mimeType: "application/pdf",
+        size: 2048,
+        folder: folderB._id,
+        owner: userBId
+      });
+
+      // User A updates attachments with valid Resource A + Note
+      const putAttRes = await dispatch(chatRoutes, {
+        method: "PUT",
+        url: `/conversations/${convAId}/attachments`,
+        params: { id: convAId },
+        body: {
+          attachments: [
+            { type: "resource", itemId: resourceA._id.toString(), name: resourceA.name },
+            { type: "note", itemId: "note_client_1", name: "Lecture 1 Notes" }
+          ]
+        },
+        session: sessionA
+      });
+
+      assert(putAttRes.status === 200, "PUT /api/conversations/:id/attachments returns HTTP 200 OK");
+      assert(Array.isArray(putAttRes.body.attachments), "Updated conversation includes attachments array");
+      assert(putAttRes.body.attachments.length === 2, "Conversation has 2 attachments");
+      assert(putAttRes.body.attachments[0].type === "resource", "Attachment 1 is resource");
+      assert(putAttRes.body.attachments[0].name === "photosynthesis_summary.txt", "Attachment 1 name preserved");
+      assert(putAttRes.body.attachments[1].type === "note", "Attachment 2 is note");
+      assert(putAttRes.body.attachments[1].name === "Lecture 1 Notes", "Attachment 2 name preserved");
+
+      // Cross-folder rejection: User A tries to attach Resource B (which belongs to Folder B)
+      const wrongFolderAttRes = await dispatch(chatRoutes, {
+        method: "PUT",
+        url: `/conversations/${convAId}/attachments`,
+        params: { id: convAId },
+        body: {
+          attachments: [
+            { type: "resource", itemId: resourceB._id.toString(), name: resourceB.name }
+          ]
+        },
+        session: sessionA
+      });
+      assert(wrongFolderAttRes.status === 400, "Attaching resource from another folder returns HTTP 400 Bad Request");
+      assert(wrongFolderAttRes.body.message.includes("does not belong to this folder"), "Returns clear folder mismatch error message");
+
+      // Cross-user isolation: User B tries to update attachments on User A's conversation
+      const userBPutAttRes = await dispatch(chatRoutes, {
+        method: "PUT",
+        url: `/conversations/${convAId}/attachments`,
+        params: { id: convAId },
+        body: { attachments: [] },
+        session: sessionB
+      });
+      assert(userBPutAttRes.status === 404, "User B updating attachments on User A's conversation returns HTTP 404");
+
+      // Remove attachment: update to only Note
+      const removeAttRes = await dispatch(chatRoutes, {
+        method: "PUT",
+        url: `/conversations/${convAId}/attachments`,
+        params: { id: convAId },
+        body: {
+          attachments: [
+            { type: "note", itemId: "note_client_1", name: "Lecture 1 Notes" }
+          ]
+        },
+        session: sessionA
+      });
+      assert(removeAttRes.status === 200, "Updating attachments to remove item returns HTTP 200 OK");
+      assert(removeAttRes.body.attachments.length === 1, "Conversation now has 1 attachment after removal");
+
+      // Verify GET /api/conversations/:id returns updated attachments
+      const getConvWithAttRes = await dispatch(chatRoutes, {
+        method: "GET",
+        url: `/conversations/${convAId}`,
+        params: { id: convAId },
+        session: sessionA
+      });
+      assert(getConvWithAttRes.body.attachments.length === 1, "GET conversation returns persisted attachments");
+
       // User B attempts to GET User A's conversation
       const userBGetConv = await dispatch(chatRoutes, {
         method: "GET",
@@ -630,6 +764,7 @@ async function runTestSuite() {
 
       // Teardown: Clean up all live test documents created
       await Conversation.deleteMany({ _id: { $in: [convAId, convCustomId, convLongId] } });
+      await Resource.deleteMany({ _id: { $in: [resourceA._id, resourceB._id] } });
       await Folder.deleteMany({ _id: { $in: [folderA._id, folderB._id] } });
 
       assert(true, "All test conversations and folders cleaned up from test database");

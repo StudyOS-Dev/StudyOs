@@ -2,6 +2,7 @@ const express = require("express");
 const mongoose = require("mongoose");
 const Conversation = require("../models/Conversation");
 const Folder = require("../models/Folder");
+const Resource = require("../models/Resource");
 const { requireApiAuth } = require("../middleware/auth");
 
 const router = express.Router();
@@ -34,6 +35,86 @@ function validateTitle(title) {
 }
 
 /**
+ * Validate and sanitize attachment items for a conversation.
+ * Verifies that resources exist, belong to the folder, and are owned by the user.
+ */
+async function validateAttachments(attachments, folderId, userId) {
+  if (!Array.isArray(attachments)) {
+    return { valid: false, error: "Attachments must be an array." };
+  }
+
+  const validated = [];
+  const seenKeys = new Set();
+
+  for (let i = 0; i < attachments.length; i++) {
+    const item = attachments[i];
+    if (!item || typeof item !== "object") {
+      return { valid: false, error: `Attachment at index ${i} is invalid.` };
+    }
+
+    const { type, itemId, name, mimeType } = item;
+    if (type !== "note" && type !== "resource") {
+      return { valid: false, error: `Attachment at index ${i} has invalid type '${type}'. Must be 'note' or 'resource'.` };
+    }
+
+    if (typeof itemId !== "string" || itemId.trim().length === 0) {
+      return { valid: false, error: `Attachment at index ${i} has invalid itemId.` };
+    }
+
+    if (typeof name !== "string" || name.trim().length === 0) {
+      return { valid: false, error: `Attachment at index ${i} has invalid name.` };
+    }
+
+    if (name.trim().length > 200) {
+      return { valid: false, error: `Attachment name at index ${i} cannot exceed 200 characters.` };
+    }
+
+    const trimmedItemId = itemId.trim();
+    const dedupKey = `${type}:${trimmedItemId}`;
+    if (seenKeys.has(dedupKey)) {
+      continue; // Skip duplicate attachments gracefully
+    }
+    seenKeys.add(dedupKey);
+
+    if (type === "resource") {
+      if (!isValidObjectId(trimmedItemId)) {
+        return { valid: false, error: `Resource ID '${trimmedItemId}' at index ${i} is not a valid ObjectId.` };
+      }
+
+      const resourceDoc = await Resource.findOne({
+        _id: trimmedItemId,
+        folder: folderId,
+        owner: userId
+      });
+
+      if (!resourceDoc) {
+        return {
+          valid: false,
+          error: `Resource '${trimmedItemId}' does not exist, is not owned by you, or does not belong to this folder.`
+        };
+      }
+
+      validated.push({
+        type: "resource",
+        itemId: resourceDoc._id.toString(),
+        name: resourceDoc.name,
+        mimeType: resourceDoc.mimeType || ""
+      });
+    } else {
+      // Note attachment (note content resides in client storage in Phase 3.5)
+      validated.push({
+        type: "note",
+        itemId: trimmedItemId,
+        name: name.trim(),
+        mimeType: typeof mimeType === "string" ? mimeType.trim() : ""
+      });
+    }
+  }
+
+  return { valid: true, attachments: validated };
+}
+
+/**
  * POST /api/folders/:folderId/conversations
  * Create a new conversation in a folder owned by the authenticated user
  */
@@ -63,11 +144,21 @@ router.post("/folders/:folderId/conversations", async (req, res, next) => {
       isManual = true;
     }
 
+    let initialAttachments = [];
+    if (req.body && req.body.attachments !== undefined) {
+      const attValidation = await validateAttachments(req.body.attachments, folderId, req.session.user.id);
+      if (!attValidation.valid) {
+        return res.status(400).json({ message: attValidation.error });
+      }
+      initialAttachments = attValidation.attachments;
+    }
+
     const conversation = new Conversation({
       title: initialTitle,
       titleManuallySet: isManual,
       folder: folderId,
       owner: req.session.user.id,
+      attachments: initialAttachments,
       messages: [],
       messageCount: 0
     });
@@ -229,7 +320,7 @@ router.post("/conversations/:id/messages", async (req, res, next) => {
 
 /**
  * PATCH /api/conversations/:id
- * Rename an existing conversation
+ * Rename an existing conversation or update its attachments
  */
 router.patch("/conversations/:id", async (req, res, next) => {
   try {
@@ -239,25 +330,80 @@ router.patch("/conversations/:id", async (req, res, next) => {
       return res.status(400).json({ message: "Invalid conversation ID format." });
     }
 
-    const { title } = req.body || {};
-    const validation = validateTitle(title);
-    if (!validation.valid) {
-      return res.status(400).json({ message: validation.error });
-    }
-
-    const conversation = await Conversation.findOneAndUpdate(
-      { _id: id, owner: req.session.user.id },
-      {
-        title: validation.title,
-        titleManuallySet: true,
-        updatedAt: new Date()
-      },
-      { returnDocument: "after", runValidators: true }
-    );
+    const conversation = await Conversation.findOne({
+      _id: id,
+      owner: req.session.user.id
+    });
 
     if (!conversation) {
       return res.status(404).json({ message: "Conversation not found." });
     }
+
+    const { title, attachments } = req.body || {};
+    let hasUpdates = false;
+
+    if (title !== undefined) {
+      const validation = validateTitle(title);
+      if (!validation.valid) {
+        return res.status(400).json({ message: validation.error });
+      }
+      conversation.title = validation.title;
+      conversation.titleManuallySet = true;
+      hasUpdates = true;
+    }
+
+    if (attachments !== undefined) {
+      const attValidation = await validateAttachments(attachments, conversation.folder, req.session.user.id);
+      if (!attValidation.valid) {
+        return res.status(400).json({ message: attValidation.error });
+      }
+      conversation.attachments = attValidation.attachments;
+      hasUpdates = true;
+    }
+
+    if (!hasUpdates) {
+      return res.status(400).json({ message: "Provide 'title' or 'attachments' to update." });
+    }
+
+    conversation.updatedAt = new Date();
+    await conversation.save();
+
+    return res.status(200).json(conversation.toJSON());
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * PUT /api/conversations/:id/attachments
+ * Update context attachments for a conversation
+ */
+router.put("/conversations/:id/attachments", async (req, res, next) => {
+  try {
+    const { id } = req.params;
+
+    if (!isValidObjectId(id)) {
+      return res.status(400).json({ message: "Invalid conversation ID format." });
+    }
+
+    const conversation = await Conversation.findOne({
+      _id: id,
+      owner: req.session.user.id
+    });
+
+    if (!conversation) {
+      return res.status(404).json({ message: "Conversation not found." });
+    }
+
+    const { attachments } = req.body || {};
+    const validation = await validateAttachments(attachments, conversation.folder, req.session.user.id);
+    if (!validation.valid) {
+      return res.status(400).json({ message: validation.error });
+    }
+
+    conversation.attachments = validation.attachments;
+    conversation.updatedAt = new Date();
+    await conversation.save();
 
     return res.status(200).json(conversation.toJSON());
   } catch (error) {
@@ -295,5 +441,6 @@ router.delete("/conversations/:id", async (req, res, next) => {
 // Export helper for tests
 router.isValidObjectId = isValidObjectId;
 router.validateTitle = validateTitle;
+router.validateAttachments = validateAttachments;
 
 module.exports = router;

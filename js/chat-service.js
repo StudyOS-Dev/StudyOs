@@ -47,9 +47,24 @@
             messageCount: typeof c.messageCount === 'number'
                 ? c.messageCount
                 : (Array.isArray(c.messages) ? c.messages.length : 0),
+            attachments: Array.isArray(c.attachments) ? c.attachments.map(normalizeAttachment).filter(Boolean) : [],
             messages: Array.isArray(c.messages) ? c.messages.map(normalizeMessage) : [],
             createdAt: c.createdAt,
             updatedAt: c.updatedAt
+        };
+    }
+
+    /**
+     * Normalize an attachment reference object
+     */
+    function normalizeAttachment(a) {
+        if (!a || typeof a !== 'object') return null;
+        return {
+            id: a.id || (a._id ? a._id.toString() : ''),
+            type: a.type,
+            itemId: a.itemId,
+            name: a.name || 'Untitled',
+            mimeType: a.mimeType || ''
         };
     }
 
@@ -115,6 +130,7 @@
                 cached.title = conv.title;
                 cached.titleManuallySet = conv.titleManuallySet;
                 cached.messageCount = conv.messageCount;
+                cached.attachments = conv.attachments;
                 cached.updatedAt = conv.updatedAt;
             } else {
                 conversationCache.set(conv.id, conv);
@@ -333,6 +349,51 @@
     }
 
     /**
+     * Update context attachments for an existing conversation.
+     * Persists lightweight references: type ('note'|'resource'), itemId, name, mimeType.
+     * 
+     * @param {string} conversationId
+     * @param {Array<Object>} attachments
+     * @returns {Promise<Object>} The updated conversation
+     */
+    async function updateAttachments(conversationId, attachments) {
+        if (!conversationId) throw new Error('Conversation ID required.');
+        if (!Array.isArray(attachments)) throw new Error('Attachments must be an array.');
+
+        const response = await fetch(`/api/conversations/${encodeURIComponent(conversationId)}/attachments`, {
+            method: 'PUT',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json'
+            },
+            credentials: 'same-origin',
+            body: JSON.stringify({ attachments })
+        });
+
+        if (response.status === 401) {
+            throw new Error('Authentication required. Please log in.');
+        }
+
+        if (!response.ok) {
+            const errorMsg = await extractErrorMessage(response, 'Failed to update attachments.');
+            throw new Error(errorMsg);
+        }
+
+        const raw = await response.json();
+        const updated = normalizeConversation(raw);
+
+        if (conversationCache.has(conversationId)) {
+            const cached = conversationCache.get(conversationId);
+            cached.attachments = updated.attachments;
+            cached.updatedAt = updated.updatedAt;
+        } else {
+            conversationCache.set(conversationId, updated);
+        }
+
+        return updated;
+    }
+
+    /**
      * Delete a conversation by ID from MongoDB.
      * 
      * @param {string} conversationId
@@ -386,19 +447,46 @@
     /**
      * Generate a simulated mock educational response.
      * Explicitly marked as simulated; does not call external AI APIs.
+     * When contextPayload is provided, references attached notes and resources.
      * 
      * @param {string} query
      * @param {string} [folderName='this subject']
+     * @param {Object|null} [contextPayload=null]
      * @returns {Promise<string>}
      */
-    async function generateMockResponse(query, folderName = 'this subject') {
+    async function generateMockResponse(query, folderName = 'this subject', contextPayload = null) {
         const lower = (query || '').toLowerCase();
 
         // Simulate slight network delay for realism (350ms)
         await new Promise(r => setTimeout(r, 350));
 
+        const hasContext = contextPayload && Array.isArray(contextPayload.items) && contextPayload.items.length > 0;
+        let contextHeader = '';
+        let extractedExcerpts = '';
+
+        if (hasContext) {
+            const namesList = contextPayload.items.map(item => `**${item.name}** (${item.type === 'note' ? 'Note' : 'Resource'})`).join(', ');
+            contextHeader = `📎 *Using selected context from ${namesList}:*\n\n`;
+
+            const textItems = contextPayload.items.filter(item => item.content && item.content.trim().length > 0);
+            const binaryItems = contextPayload.items.filter(item => item.content === null);
+
+            if (textItems.length > 0) {
+                // Extract a concise preview snippet from the first text item
+                const firstSnippet = textItems[0].content.trim().replace(/\s+/g, ' ').slice(0, 180);
+                extractedExcerpts = `> "${firstSnippet}${textItems[0].content.length > 180 ? '...' : ''}"\n\n`;
+            }
+
+            if (binaryItems.length > 0) {
+                const binaryNames = binaryItems.map(b => b.name).join(', ');
+                extractedExcerpts += `*(Note: Direct text extraction is not supported for binary file(s): ${binaryNames}. Metadata included as context reference.)*\n\n`;
+            }
+        }
+
         if (lower.includes('quiz') || lower.includes('practice') || lower.includes('question')) {
-            return `Here is a practice recall question on **${folderName}**:\n\n` +
+            return `${contextHeader}` +
+                `Here is a practice recall question on **${folderName}**${hasContext ? ' based on your selected materials' : ''}:\n\n` +
+                `${extractedExcerpts}` +
                 `**Question:** Which core principle is most fundamental when structuring solutions in ${folderName}?\n` +
                 `• A) Maximizing complexity before testing\n` +
                 `• B) Clear separation of concerns and step-by-step verification\n` +
@@ -407,20 +495,26 @@
         }
 
         if (lower.includes('flashcard') || lower.includes('term') || lower.includes('concept')) {
-            return `Here are key study concepts for **${folderName}**:\n\n` +
+            return `${contextHeader}` +
+                `Here are key study concepts for **${folderName}**${hasContext ? ' highlighted in your context' : ''}:\n\n` +
+                `${extractedExcerpts}` +
                 `1. **Core Abstraction:** Encapsulating fundamental principles into reusable components.\n` +
                 `2. **State Management:** Tracking predictable data flow across workspace actions.\n` +
                 `3. **Verification Loop:** Validating assumptions continuously with automated tests.`;
         }
 
         if (lower.includes('summar') || lower.includes('overview') || lower.includes('explain')) {
-            return `Here is a structured overview of **${folderName}** regarding "${query}":\n\n` +
+            return `${contextHeader}` +
+                `Here is a structured overview of **${folderName}** regarding "${query}"${hasContext ? ' referencing your attached context' : ''}:\n\n` +
+                `${extractedExcerpts}` +
                 `• **Key Idea:** Focus on structured fundamentals, active recall, and clean organization.\n` +
                 `• **Practical Application:** Connect lecture materials directly with your folder notes and resources.\n` +
                 `• **Recommended Next Step:** Create a dedicated note in the Notes workspace to capture your personalized synthesis.`;
         }
 
-        return `Here is a study breakdown for your query on **${folderName}**:\n\n` +
+        return `${contextHeader}` +
+            `Here is a study breakdown for your query on **${folderName}**:\n\n` +
+            `${extractedExcerpts}` +
             `"${query}"\n\n` +
             `• **Context:** In this workspace, concepts build progressively from core definitions to practical application.\n` +
             `• **Study Tip:** Review your uploaded folder resources and notes to reinforce these principles.\n` +
@@ -434,6 +528,7 @@
         createConversation,
         addMessage,
         renameConversation,
+        updateAttachments,
         deleteConversation,
         clearFolderConversations,
         generateMockResponse,
