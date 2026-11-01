@@ -16,7 +16,7 @@
 
     const MAX_FILE_SIZE = 25 * 1024 * 1024; // 25 MB in bytes
 
-    const ALLOWED_EXTENSIONS = ['.pdf', '.png', '.jpg', '.jpeg', '.webp', '.txt', '.md'];
+    const ALLOWED_EXTENSIONS = ['.pdf', '.png', '.jpg', '.jpeg', '.webp', '.txt', '.md', '.pptx', '.ppt', '.ppsx'];
     const ALLOWED_MIME_TYPES = [
         'application/pdf',
         'image/png',
@@ -24,7 +24,10 @@
         'image/webp',
         'text/plain',
         'text/markdown',
-        'text/x-markdown'
+        'text/x-markdown',
+        'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+        'application/vnd.ms-powerpoint',
+        'application/vnd.openxmlformats-officedocument.presentationml.slideshow'
     ];
 
     /**
@@ -53,6 +56,12 @@
         const ext = '.' + filename.split('.').pop().toLowerCase();
         const mime = (mimeType || '').toLowerCase();
 
+        if (
+            mime === 'application/vnd.openxmlformats-officedocument.presentationml.presentation' ||
+            mime === 'application/vnd.ms-powerpoint' ||
+            mime === 'application/vnd.openxmlformats-officedocument.presentationml.slideshow' ||
+            ['.pptx', '.ppt', '.ppsx'].includes(ext)
+        ) return 'presentation';
         if (mime === 'application/pdf' || ext === '.pdf') return 'pdf';
         if (mime.startsWith('image/') || ['.png', '.jpg', '.jpeg', '.webp'].includes(ext)) return 'image';
         if (['text/markdown', 'text/x-markdown'].includes(mime) || ext === '.md') return 'markdown';
@@ -89,7 +98,7 @@
         if (!isExtensionAllowed && !isMimeAllowed) {
             return {
                 valid: false,
-                error: `Unsupported file type "${ext || mime}". Supported formats: PDF, PNG, JPG, JPEG, WEBP, TXT, MD.`
+                error: `Unsupported file type "${ext || mime}". Supported formats: PDF, PNG, JPG, JPEG, WEBP, TXT, MD, PPT, PPTX, PPSX.`
             };
         }
 

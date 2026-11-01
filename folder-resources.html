@@ -154,7 +154,7 @@
 
             <!-- Upload Button & File Input -->
             <div class="flex items-center gap-3 self-start md:self-auto">
-                <input type="file" id="file-input" multiple accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.md,application/pdf,image/png,image/jpeg,image/webp,text/plain,text/markdown" class="hidden">
+                <input type="file" id="file-input" multiple accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.md,.pptx,.ppt,.ppsx,application/pdf,image/png,image/jpeg,image/webp,text/plain,text/markdown,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.slideshow" class="hidden">
                 <button id="upload-btn" type="button"
                     class="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-primary-container hover:bg-primary transition-all duration-200 text-on-primary-container hover:text-on-primary font-label-md text-xs font-semibold shadow-lg hover:shadow-primary-container/20 active:scale-95 cursor-pointer">
                     <span class="material-symbols-outlined text-[18px]">cloud_upload</span>
@@ -184,7 +184,7 @@
                 Drag and drop files here, or <span class="text-primary underline font-medium">browse</span>
             </h3>
             <p class="text-xs text-on-surface-variant/80 max-w-md mb-3">
-                Supported formats: PDF, PNG, JPG, JPEG, WEBP, TXT, MD
+                Supported formats: PDF, PNG, JPG, JPEG, WEBP, TXT, MD, PPT, PPTX, PPSX
             </p>
             <div class="flex flex-wrap items-center justify-center gap-1.5 text-[11px] font-mono text-on-surface-variant/60">
                 <span class="px-2 py-0.5 rounded bg-surface-container-high/80 border border-outline-variant/30">.pdf</span>
@@ -193,6 +193,9 @@
                 <span class="px-2 py-0.5 rounded bg-surface-container-high/80 border border-outline-variant/30">.webp</span>
                 <span class="px-2 py-0.5 rounded bg-surface-container-high/80 border border-outline-variant/30">.txt</span>
                 <span class="px-2 py-0.5 rounded bg-surface-container-high/80 border border-outline-variant/30">.md</span>
+                <span class="px-2 py-0.5 rounded bg-surface-container-high/80 border border-outline-variant/30 text-amber-400">.pptx</span>
+                <span class="px-2 py-0.5 rounded bg-surface-container-high/80 border border-outline-variant/30 text-amber-400">.ppt</span>
+                <span class="px-2 py-0.5 rounded bg-surface-container-high/80 border border-outline-variant/30 text-amber-400">.ppsx</span>
                 <span class="ml-1 text-primary-fixed-dim font-sans font-medium">up to 25 MB</span>
             </div>
         </section>
@@ -214,6 +217,7 @@
                         class="w-full bg-surface-container-high/60 border border-outline-variant/30 rounded-lg px-2.5 py-1.5 text-xs text-on-surface focus:outline-none focus:border-primary transition-colors cursor-pointer">
                         <option value="all">All File Types</option>
                         <option value="pdf">PDF Documents</option>
+                        <option value="presentation">Presentations (PPT, PPTX, PPSX)</option>
                         <option value="image">Images (PNG, JPG, WEBP)</option>
                         <option value="text">Notes & Text (TXT, MD)</option>
                     </select>

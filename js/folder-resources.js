@@ -191,6 +191,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             const category = window.ResourcesService.getFileCategory(res.type, res.name);
             if (selectedFilter === 'pdf') return category === 'pdf';
             if (selectedFilter === 'image') return category === 'image';
+            if (selectedFilter === 'presentation') return category === 'presentation';
             if (selectedFilter === 'text') return category === 'text' || category === 'markdown';
             return true;
         });
@@ -275,6 +276,10 @@ document.addEventListener('DOMContentLoaded', async () => {
             }
         } else if (category === 'pdf') {
             previewHtml = renderIconHeader('picture_as_pdf', 'PDF', 'bg-error-container/20 text-error');
+        } else if (category === 'presentation') {
+            const ext = (resource.name || '').split('.').pop().toUpperCase();
+            const badgeLabel = ['PPT', 'PPTX', 'PPSX'].includes(ext) ? ext : 'SLIDES';
+            previewHtml = renderIconHeader('slideshow', badgeLabel, 'bg-amber-500/20 text-amber-400');
         } else if (category === 'markdown') {
             previewHtml = renderIconHeader('article', 'MD', 'bg-tertiary-fixed/20 text-tertiary');
         } else {
@@ -461,6 +466,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             previewFileIcon.textContent = 'picture_as_pdf';
         } else if (category === 'image') {
             previewFileIcon.textContent = 'image';
+        } else if (category === 'presentation') {
+            previewFileIcon.textContent = 'slideshow';
         } else if (category === 'markdown') {
             previewFileIcon.textContent = 'article';
         } else {
@@ -529,6 +536,31 @@ document.addEventListener('DOMContentLoaded', async () => {
                         <p class="text-xs">Unable to parse text file preview.</p>
                     </div>
                 `;
+            }
+        } else if (category === 'presentation') {
+            const ext = (resource.name || '').split('.').pop().toUpperCase();
+            previewViewport.innerHTML = `
+                <div class="text-center p-8 text-on-surface-variant flex flex-col items-center justify-center my-auto min-h-[40vh]">
+                    <div class="w-16 h-16 rounded-2xl bg-amber-500/20 text-amber-400 flex items-center justify-center mb-4 shadow-lg border border-amber-500/30">
+                        <span class="material-symbols-outlined text-[36px]">slideshow</span>
+                    </div>
+                    <h4 class="font-headline-md text-base font-semibold text-on-surface mb-1.5 break-all max-w-md">
+                        ${escapeHTML(resource.name)}
+                    </h4>
+                    <p class="text-xs text-on-surface-variant max-w-sm mb-4 leading-relaxed">
+                        In-browser presentation preview is not currently supported for ${escapeHTML(ext)} files. Download this presentation to view or edit it in Microsoft PowerPoint, Apple Keynote, or Google Slides.
+                    </p>
+                    <button id="preview-presentation-download-btn" type="button" class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-primary text-on-primary text-xs font-semibold shadow-lg hover:shadow-primary/30 hover:bg-primary/90 transition-all cursor-pointer">
+                        <span class="material-symbols-outlined text-[16px]">download</span>
+                        <span>Download Presentation</span>
+                    </button>
+                </div>
+            `;
+            const presDownloadBtn = document.getElementById('preview-presentation-download-btn');
+            if (presDownloadBtn) {
+                presDownloadBtn.addEventListener('click', () => {
+                    window.ResourcesService.downloadResource(resource);
+                });
             }
         } else {
             previewViewport.innerHTML = `

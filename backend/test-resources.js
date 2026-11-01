@@ -347,7 +347,10 @@ async function runTestSuite() {
     ["notes.txt", "text/plain"],
     ["guide.md", "text/markdown"],
     ["guide.md", "text/x-markdown"],
-    ["guide.md", "text/plain"]
+    ["guide.md", "text/plain"],
+    ["lecture.pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation"],
+    ["legacy.ppt", "application/vnd.ms-powerpoint"],
+    ["slideshow.ppsx", "application/vnd.openxmlformats-officedocument.presentationml.slideshow"]
   ];
 
   for (const [fname, mime] of validFiles) {
@@ -361,7 +364,10 @@ async function runTestSuite() {
     ["script.js", "application/javascript"],
     ["page.html", "text/html"],
     ["exploit.sh", "text/x-sh"],
-    ["archive.zip", "application/zip"]
+    ["archive.zip", "application/zip"],
+    ["macro.pptm", "application/vnd.ms-powerpoint.presentation.macroEnabled.12"],
+    ["template.potx", "application/vnd.openxmlformats-officedocument.presentationml.template"],
+    ["slides.odp", "application/vnd.oasis.opendocument.presentation"]
   ];
 
   for (const [fname, mime] of invalidExtensions) {
@@ -373,7 +379,10 @@ async function runTestSuite() {
   const mismatchedFiles = [
     ["doc.pdf", "text/plain"],
     ["diagram.png", "application/octet-stream"],
-    ["notes.txt", "image/jpeg"]
+    ["notes.txt", "image/jpeg"],
+    ["lecture.pptx", "application/vnd.ms-powerpoint"],
+    ["legacy.ppt", "application/vnd.openxmlformats-officedocument.presentationml.presentation"],
+    ["slideshow.ppsx", "text/plain"]
   ];
 
   for (const [fname, mime] of mismatchedFiles) {
@@ -389,6 +398,28 @@ async function runTestSuite() {
   const attachDisp = resourceRoutes.formatContentDisposition("attachment", "Data & Algorithms (1).md");
   assert(attachDisp.startsWith("attachment; filename="), "formatContentDisposition formats attachment disposition");
   assert(attachDisp.includes("filename*=UTF-8''Data%20%26%20Algorithms%20(1).md"), "formatContentDisposition encodes special characters safely");
+
+  const pptDisp = resourceRoutes.formatContentDisposition("attachment", "Midterm Review (Final).pptx");
+  assert(pptDisp.startsWith("attachment; filename="), "formatContentDisposition formats presentation download disposition");
+  assert(pptDisp.includes("filename*=UTF-8''Midterm%20Review%20(Final).pptx"), "formatContentDisposition safely encodes presentation filename");
+
+  // 26. Frontend ResourcesService presentation category & validation verification
+  const { ResourcesService } = require("../js/resources-service.js");
+  assert(ResourcesService.getFileCategory("application/vnd.openxmlformats-officedocument.presentationml.presentation", "lecture.pptx") === "presentation", "ResourcesService categorizes .pptx as presentation");
+  assert(ResourcesService.getFileCategory("application/vnd.ms-powerpoint", "slides.ppt") === "presentation", "ResourcesService categorizes .ppt as presentation");
+  assert(ResourcesService.getFileCategory("application/vnd.openxmlformats-officedocument.presentationml.slideshow", "kiosk.ppsx") === "presentation", "ResourcesService categorizes .ppsx as presentation");
+  assert(ResourcesService.ALLOWED_EXTENSIONS.includes(".pptx"), "ResourcesService ALLOWED_EXTENSIONS includes .pptx");
+  assert(ResourcesService.ALLOWED_EXTENSIONS.includes(".ppt"), "ResourcesService ALLOWED_EXTENSIONS includes .ppt");
+  assert(ResourcesService.ALLOWED_EXTENSIONS.includes(".ppsx"), "ResourcesService ALLOWED_EXTENSIONS includes .ppsx");
+
+  const validPptxCheck = ResourcesService.validateFile({ name: "deck.pptx", type: "application/vnd.openxmlformats-officedocument.presentationml.presentation", size: 1024 });
+  assert(validPptxCheck.valid === true, "ResourcesService accepts valid .pptx file");
+
+  const macroPptmCheck = ResourcesService.validateFile({ name: "deck.pptm", type: "application/vnd.ms-powerpoint.presentation.macroEnabled.12", size: 1024 });
+  assert(macroPptmCheck.valid === false, "ResourcesService rejects macro-enabled .pptm file");
+
+  const oversizedPptxCheck = ResourcesService.validateFile({ name: "huge.pptx", type: "application/vnd.openxmlformats-officedocument.presentationml.presentation", size: 26 * 1024 * 1024 });
+  assert(oversizedPptxCheck.valid === false, "ResourcesService rejects .pptx exceeding 25 MB limit");
 
   // ----------------------------------------------------
   // TEST SECTION 5: Partial Failure Cleanup Simulation
@@ -439,7 +470,7 @@ async function runTestSuite() {
       assert(folderA && folderA._id, "Test Folder A created in live database");
       assert(folderB && folderB._id, "Test Folder B created in live database");
 
-      // Test resource creation
+      // Test resource creation (PDF and Presentations)
       const resA = await Resource.create({
         name: "document.pdf",
         originalName: "document.pdf",
@@ -450,7 +481,40 @@ async function runTestSuite() {
         owner: userAId
       });
 
-      assert(resA && resA._id, "Test Resource A created in live database");
+      const resPptx = await Resource.create({
+        name: "slides.pptx",
+        originalName: "slides.pptx",
+        storageFilename: `${crypto.randomUUID()}.pptx`,
+        mimeType: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        size: 4096,
+        folder: folderA._id,
+        owner: userAId
+      });
+
+      const resPpt = await Resource.create({
+        name: "slides.ppt",
+        originalName: "slides.ppt",
+        storageFilename: `${crypto.randomUUID()}.ppt`,
+        mimeType: "application/vnd.ms-powerpoint",
+        size: 8192,
+        folder: folderA._id,
+        owner: userAId
+      });
+
+      const resPpsx = await Resource.create({
+        name: "slideshow.ppsx",
+        originalName: "slideshow.ppsx",
+        storageFilename: `${crypto.randomUUID()}.ppsx`,
+        mimeType: "application/vnd.openxmlformats-officedocument.presentationml.slideshow",
+        size: 16384,
+        folder: folderA._id,
+        owner: userAId
+      });
+
+      assert(resA && resA._id, "Test Resource A (PDF) created in live database");
+      assert(resPptx && resPptx._id, "Test Resource PPTX created in live database");
+      assert(resPpt && resPpt._id, "Test Resource PPT created in live database");
+      assert(resPpsx && resPpsx._id, "Test Resource PPSX created in live database");
 
       // Verify cross-user isolation: User B querying Folder A resources
       const userBQuery = await Resource.find({
@@ -459,15 +523,18 @@ async function runTestSuite() {
       });
       assert(userBQuery.length === 0, "User B cannot query resources belonging to User A (isolated by owner)");
 
-      // Verify User A can query their resource
+      // Verify User A can query their resources
       const userAQuery = await Resource.find({
         folder: folderA._id,
         owner: userAId
       });
-      assert(userAQuery.length === 1 && userAQuery[0].name === "document.pdf", "User A successfully retrieves their resource");
+      assert(userAQuery.length === 4, "User A successfully retrieves all 4 resources (PDF + 3 presentation formats)");
+      assert(userAQuery.some(r => r.name === "slides.pptx"), "PPTX resource found in folder listing");
+      assert(userAQuery.some(r => r.name === "slides.ppt"), "PPT resource found in folder listing");
+      assert(userAQuery.some(r => r.name === "slideshow.ppsx"), "PPSX resource found in folder listing");
 
       // Cleanup live test documents
-      await Resource.deleteMany({ _id: resA._id });
+      await Resource.deleteMany({ _id: { $in: [resA._id, resPptx._id, resPpt._id, resPpsx._id] } });
       await Folder.deleteMany({ _id: { $in: [folderA._id, folderB._id] } });
 
       assert(true, "Live test documents cleaned up successfully");

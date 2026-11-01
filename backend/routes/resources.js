@@ -30,7 +30,10 @@ const ALLOWED_MIME_BY_EXT = {
   ".jpeg": ["image/jpeg"],
   ".webp": ["image/webp"],
   ".txt": ["text/plain"],
-  ".md": ["text/markdown", "text/x-markdown", "text/plain"]
+  ".md": ["text/markdown", "text/x-markdown", "text/plain"],
+  ".pptx": ["application/vnd.openxmlformats-officedocument.presentationml.presentation"],
+  ".ppt": ["application/vnd.ms-powerpoint"],
+  ".ppsx": ["application/vnd.openxmlformats-officedocument.presentationml.slideshow"]
 };
 
 // Multer Disk Storage: safe random UUID filename prevents overwrite and path traversal
@@ -51,7 +54,7 @@ const fileFilter = (req, file, cb) => {
   const mime = (file.mimetype || "").toLowerCase();
 
   if (!ALLOWED_MIME_BY_EXT[ext]) {
-    const error = new Error("Unsupported file extension. Allowed formats: PDF, PNG, JPG, JPEG, WEBP, TXT, MD.");
+    const error = new Error("Unsupported file extension. Allowed formats: PDF, PNG, JPG, JPEG, WEBP, TXT, MD, PPT, PPTX, PPSX.");
     error.code = "INVALID_EXTENSION";
     return cb(error);
   }
