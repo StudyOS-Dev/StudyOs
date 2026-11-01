@@ -7,6 +7,7 @@
     "test": "node test-full-auth.js",
     "test:folders": "node test-folders.js",
     "test:resources": "node test-resources.js",
+    "test:chat": "node test-chat.js",
     "dev": "node --watch server.js",
     "start": "node server.js",
     "check-db": "node check-db.js"

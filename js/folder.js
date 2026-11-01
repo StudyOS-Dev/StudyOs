@@ -1,11 +1,12 @@
 /**
- * StudyOS - Folder AI Chat Controller (Simulated Educational Workspace)
+ * StudyOS - Folder AI Chat Controller (MongoDB-Backed Workspace)
  * 
  * Manages the AI chat experience scoped to a specific folder:
- * - Scoped persistence in localStorage via ChatService
- * - Conversation management (list, switch, create, delete)
+ * - Persistent storage via ChatService & MongoDB Atlas
+ * - Conversation management (list, switch, create, rename, delete)
  * - Message rendering with simulated AI indicators
- * - Quick prompt chips and automated replies
+ * - Quick prompt chips and automated educational replies
+ * - Auto-titling on first prompt and manual rename protections
  */
 
 document.addEventListener('DOMContentLoaded', async () => {
@@ -21,9 +22,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     const conversationsList = document.getElementById('conversations-list');
     const newChatBtn = document.getElementById('new-chat-btn');
     const deleteChatBtn = document.getElementById('delete-chat-btn');
+    const renameChatBtn = document.getElementById('rename-chat-btn');
     const chatStream = document.getElementById('chat-stream');
     const chatForm = document.getElementById('chat-form');
     const chatInput = document.getElementById('chat-input');
+    const chatSendBtn = document.getElementById('chat-send-btn');
     const activeChatTitle = document.getElementById('active-chat-title');
     const jumpToNotes = document.getElementById('jump-to-notes');
     const jumpToResources = document.getElementById('jump-to-resources');
@@ -39,6 +42,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     let activeConversation = null;
     let isResponding = false;
     let conversationPendingDeleteId = null;
+    let activeSelectionRequestId = 0;
 
     // ----------------------------------------------------
     // 2. HELPER UTILITIES
@@ -63,7 +67,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (minutes < 60) return `${minutes}m ago`;
         const hours = Math.floor(minutes / 60);
         if (hours < 24) return `${hours}h ago`;
-        const days = Math.floor(hours / 24);
+        const days = Math.floor(days / 24);
         if (days < 30) return `${days}d ago`;
         return date.toLocaleDateString();
     }
@@ -83,11 +87,29 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
     }
 
+    function setInputDisabled(disabled) {
+        if (chatInput) chatInput.disabled = disabled;
+        if (chatSendBtn) {
+            chatSendBtn.disabled = disabled;
+            if (disabled) {
+                chatSendBtn.classList.add('opacity-50', 'cursor-not-allowed');
+            } else {
+                chatSendBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+            }
+        }
+    }
+
     // ----------------------------------------------------
     // 3. INITIALIZATION
     // ----------------------------------------------------
     async function init() {
-        if (!folderId) return;
+        if (!folderId) {
+            if (window.StudyOSUI) {
+                window.StudyOSUI.toast('No folder specified. Redirecting to Library...', 'error');
+            }
+            setTimeout(() => { window.location.href = 'library.html'; }, 1500);
+            return;
+        }
 
         // Load folder metadata for context
         try {
@@ -101,6 +123,12 @@ document.addEventListener('DOMContentLoaded', async () => {
                 if (res.ok) {
                     const data = await res.json();
                     currentFolder = data.folder || data;
+                } else if (res.status === 404) {
+                    if (window.StudyOSUI) {
+                        window.StudyOSUI.toast('Folder not found. Redirecting to Library...', 'error');
+                    }
+                    setTimeout(() => { window.location.href = 'library.html'; }, 1500);
+                    return;
                 }
             }
         } catch (e) {
@@ -117,24 +145,73 @@ document.addEventListener('DOMContentLoaded', async () => {
     async function loadConversations() {
         if (!window.ChatService) return;
 
-        conversations = await window.ChatService.getConversationsByFolder(folderId);
+        try {
+            conversations = await window.ChatService.getConversationsByFolder(folderId);
 
-        if (conversations.length === 0) {
-            const folderName = currentFolder ? currentFolder.name : 'Workspace';
-            const initialConv = await window.ChatService.createConversation(folderId, `${folderName} Overview`);
-            conversations = [initialConv];
-            activeConversation = initialConv;
-        } else {
-            // Keep active or select first
-            if (!activeConversation || !conversations.some(c => c.id === activeConversation.id)) {
-                activeConversation = conversations[0];
+            if (conversations.length === 0) {
+                // Initialize default conversation titled "New Chat"
+                const initialConv = await window.ChatService.createConversation(folderId);
+                conversations = [initialConv];
+                await selectConversation(initialConv.id);
             } else {
-                activeConversation = conversations.find(c => c.id === activeConversation.id);
+                // Keep active or select first
+                const targetId = (activeConversation && conversations.some(c => c.id === activeConversation.id))
+                    ? activeConversation.id
+                    : conversations[0].id;
+                await selectConversation(targetId);
             }
+        } catch (err) {
+            console.error('StudyOS: Failed to load conversations', err);
+            if (window.StudyOSUI) {
+                window.StudyOSUI.toast(err.message || 'Failed to load conversations from server', 'error');
+            }
+            renderEmptyState();
+        }
+    }
+
+    /**
+     * Select a conversation by ID and load its complete message history.
+     */
+    async function selectConversation(convId) {
+        if (!convId || !window.ChatService) return;
+        const reqId = ++activeSelectionRequestId;
+
+        // Check if full conversation with messages is in memory
+        let conv = conversations.find(c => c.id === convId);
+
+        activeConversation = conv || { id: convId, title: 'Chat', messages: [] };
+        renderActiveConversationHeader();
+        renderConversationsList();
+
+        // If messages already present, render them immediately
+        if (conv && Array.isArray(conv.messages) && conv.messages.length > 0) {
+            renderActiveConversation();
+            return;
         }
 
-        renderConversationsList();
-        renderActiveConversation();
+        // Otherwise fetch full conversation from server
+        try {
+            const fullConv = await window.ChatService.getConversationById(convId);
+            if (reqId !== activeSelectionRequestId) return; // Stale request guard
+
+            if (fullConv) {
+                activeConversation = fullConv;
+                const idx = conversations.findIndex(c => c.id === convId);
+                if (idx !== -1) {
+                    conversations[idx] = fullConv;
+                }
+                renderActiveConversationHeader();
+                renderConversationsList();
+                renderActiveConversation();
+            }
+        } catch (err) {
+            if (reqId === activeSelectionRequestId) {
+                console.error('StudyOS: Error loading full conversation', err);
+                if (window.StudyOSUI) {
+                    window.StudyOSUI.toast('Failed to load conversation history', 'error');
+                }
+            }
+        }
     }
 
     // ----------------------------------------------------
@@ -154,14 +231,16 @@ document.addEventListener('DOMContentLoaded', async () => {
             }`;
             item.dataset.conversationId = conv.id;
 
-            const msgCount = (conv.messages || []).length;
+            const msgCount = typeof conv.messageCount === 'number'
+                ? conv.messageCount
+                : (Array.isArray(conv.messages) ? conv.messages.length : 0);
 
             item.innerHTML = `
                 <div class="min-w-0 flex-1 pr-2">
                     <div class="flex items-center gap-1.5 mb-1">
                         <span class="material-symbols-outlined text-[15px] ${isActive ? 'text-primary' : 'text-on-surface-variant'}">chat</span>
                         <h4 class="font-headline-md text-xs font-semibold text-on-surface truncate group-hover:text-primary transition-colors">
-                            ${escapeHTML(conv.title || 'Conversation')}
+                            ${escapeHTML(conv.title || 'New Chat')}
                         </h4>
                     </div>
                     <div class="flex items-center gap-2 text-[10px] font-code-sm text-on-surface-variant/60">
@@ -170,20 +249,32 @@ document.addEventListener('DOMContentLoaded', async () => {
                         <span>${msgCount} message${msgCount !== 1 ? 's' : ''}</span>
                     </div>
                 </div>
-                <button type="button" class="btn-del-conv p-1 text-on-surface-variant/40 hover:text-error hover:bg-error-container/20 rounded-md transition-colors opacity-0 group-hover:opacity-100" title="Delete conversation">
-                    <span class="material-symbols-outlined text-[16px]">close</span>
-                </button>
+                <div class="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                    <button type="button" class="btn-rename-conv p-1 text-on-surface-variant/50 hover:text-primary hover:bg-primary-container/20 rounded-md transition-colors" title="Rename conversation">
+                        <span class="material-symbols-outlined text-[15px]">edit</span>
+                    </button>
+                    <button type="button" class="btn-del-conv p-1 text-on-surface-variant/50 hover:text-error hover:bg-error-container/20 rounded-md transition-colors" title="Delete conversation">
+                        <span class="material-symbols-outlined text-[15px]">close</span>
+                    </button>
+                </div>
             `;
 
-            // Click on conversation to switch
+            // Click on conversation item to switch
             item.addEventListener('click', (e) => {
-                if (e.target.closest('.btn-del-conv')) return;
-                activeConversation = conv;
-                renderConversationsList();
-                renderActiveConversation();
+                if (e.target.closest('.btn-del-conv') || e.target.closest('.btn-rename-conv')) return;
+                selectConversation(conv.id);
             });
 
-            // Delete single conversation button
+            // Rename button in item
+            const renameBtn = item.querySelector('.btn-rename-conv');
+            if (renameBtn) {
+                renameBtn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    promptRenameConversation(conv.id);
+                });
+            }
+
+            // Delete button in item
             const delBtn = item.querySelector('.btn-del-conv');
             if (delBtn) {
                 delBtn.addEventListener('click', (e) => {
@@ -197,19 +288,20 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     // ----------------------------------------------------
-    // 5. RENDERING MESSAGES STREAM
+    // 5. RENDERING MESSAGES STREAM & HEADER
     // ----------------------------------------------------
+    function renderActiveConversationHeader() {
+        if (!activeChatTitle || !activeConversation) return;
+        activeChatTitle.innerHTML = `
+            <span class="w-1.5 h-1.5 rounded-full bg-primary-container animate-pulse"></span>
+            <span class="truncate max-w-[280px]">${escapeHTML(activeConversation.title || 'New Chat')}</span>
+        `;
+    }
+
     function renderActiveConversation() {
         if (!chatStream || !activeConversation) return;
 
-        // Update header title
-        if (activeChatTitle) {
-            activeChatTitle.innerHTML = `
-                <span class="w-1.5 h-1.5 rounded-full bg-primary-container animate-pulse"></span>
-                <span class="truncate max-w-[280px]">${escapeHTML(activeConversation.title || 'Active Chat')}</span>
-            `;
-        }
-
+        renderActiveConversationHeader();
         chatStream.innerHTML = '';
 
         const messages = activeConversation.messages || [];
@@ -241,12 +333,12 @@ document.addEventListener('DOMContentLoaded', async () => {
                 Ask questions, review key concepts, generate practice quizzes, or summarize your notes for this folder.
             </p>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 w-full text-left">
-                <button type="button" class="empty-prompt-card p-3 rounded-xl bg-surface-container-low/70 hover:bg-surface-container-high border border-outline-variant/30 hover:border-primary/50 text-xs transition-all text-on-surface"
+                <button type="button" class="empty-prompt-card p-3 rounded-xl bg-surface-container-low/70 hover:bg-surface-container-high border border-outline-variant/30 hover:border-primary/50 text-xs transition-all text-on-surface cursor-pointer"
                     data-prompt="Summarize the core takeaways for this folder.">
                     <span class="text-primary font-semibold block mb-0.5">⚡ Summarize Notes</span>
                     <span class="text-[11px] text-on-surface-variant">Get a concise study outline</span>
                 </button>
-                <button type="button" class="empty-prompt-card p-3 rounded-xl bg-surface-container-low/70 hover:bg-surface-container-high border border-outline-variant/30 hover:border-primary/50 text-xs transition-all text-on-surface"
+                <button type="button" class="empty-prompt-card p-3 rounded-xl bg-surface-container-low/70 hover:bg-surface-container-high border border-outline-variant/30 hover:border-primary/50 text-xs transition-all text-on-surface cursor-pointer"
                     data-prompt="Generate a 3-question practice quiz on this folder.">
                     <span class="text-primary font-semibold block mb-0.5">❓ Practice Quiz</span>
                     <span class="text-[11px] text-on-surface-variant">Test your knowledge</span>
@@ -339,61 +431,188 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (!text || !text.trim() || isResponding || !activeConversation) return;
 
         const cleanText = text.trim();
+        const targetConvId = activeConversation.id;
+
         isResponding = true;
+        setInputDisabled(true);
 
         if (chatInput) chatInput.value = '';
 
         try {
-            // Remove empty state if present
+            // Remove empty state if currently displayed
             const emptyStateEl = chatStream.querySelector('.empty-prompt-card');
             if (emptyStateEl) chatStream.innerHTML = '';
 
-            // 1. Add User Message
-            const userMsg = await window.ChatService.addMessage(activeConversation.id, 'user', cleanText);
-            appendMessageToStream(userMsg, true);
+            // 1. Save User Message to MongoDB
+            const userMsgResult = await window.ChatService.addMessage(targetConvId, 'user', cleanText);
 
-            // Update conversation title in list if this was the first message
-            renderConversationsList();
+            // Update conversation title and messageCount in local list
+            const convItem = conversations.find(c => c.id === targetConvId);
+            if (convItem) {
+                convItem.title = userMsgResult.conversationTitle;
+                convItem.messageCount = (convItem.messageCount || 0) + 1;
+                convItem.updatedAt = userMsgResult.timestamp;
+            }
 
-            // 2. Show Simulated Typing Indicator
-            showTypingIndicator();
+            // If user is still viewing the same conversation, render user message
+            if (activeConversation && activeConversation.id === targetConvId) {
+                activeConversation.title = userMsgResult.conversationTitle;
+                if (!Array.isArray(activeConversation.messages)) {
+                    activeConversation.messages = [];
+                }
+                if (!activeConversation.messages.some(m => m.id === userMsgResult.id)) {
+                    activeConversation.messages.push(userMsgResult);
+                }
+                appendMessageToStream(userMsgResult, true);
+                renderActiveConversationHeader();
+                renderConversationsList();
+                showTypingIndicator();
+            }
 
-            // 3. Generate Simulated AI Reply
+            // 2. Generate Simulated AI Reply
             const folderName = currentFolder ? currentFolder.name : 'this subject';
             const replyText = await window.ChatService.generateMockResponse(cleanText, folderName);
 
-            removeTypingIndicator();
+            // Remove typing indicator before rendering response
+            if (activeConversation && activeConversation.id === targetConvId) {
+                removeTypingIndicator();
+            }
 
-            // 4. Save & Render Assistant Message
-            const assistantMsg = await window.ChatService.addMessage(activeConversation.id, 'assistant', replyText, true);
-            appendMessageToStream(assistantMsg, true);
+            // 3. Save Assistant Message to MongoDB
+            let assistantMsgResult = null;
+            try {
+                assistantMsgResult = await window.ChatService.addMessage(targetConvId, 'assistant', replyText, true);
+            } catch (saveErr) {
+                console.error('StudyOS: Failed to save assistant response', saveErr);
+                if (activeConversation && activeConversation.id === targetConvId) {
+                    removeTypingIndicator();
+                    const errBanner = document.createElement('div');
+                    errBanner.className = 'text-center p-3 text-xs text-error bg-error-container/20 rounded-xl border border-error/40 my-2';
+                    errBanner.innerHTML = `
+                        <span>Failed to save simulated AI response to server.</span>
+                        <button type="button" class="btn-retry-ai ml-2 underline hover:text-primary font-semibold">Retry</button>
+                    `;
+                    errBanner.querySelector('.btn-retry-ai').addEventListener('click', async () => {
+                        errBanner.remove();
+                        showTypingIndicator();
+                        try {
+                            const retried = await window.ChatService.addMessage(targetConvId, 'assistant', replyText, true);
+                            removeTypingIndicator();
+                            if (activeConversation && activeConversation.id === targetConvId) {
+                                appendMessageToStream(retried, true);
+                                renderConversationsList();
+                            }
+                        } catch (reErr) {
+                            removeTypingIndicator();
+                            if (window.StudyOSUI) {
+                                window.StudyOSUI.toast('Retry failed: ' + reErr.message, 'error');
+                            }
+                        }
+                    });
+                    chatStream.appendChild(errBanner);
+                }
+                return;
+            }
 
-            renderConversationsList();
+            // Update conversation in sidebar list
+            if (convItem) {
+                convItem.messageCount = (convItem.messageCount || 0) + 1;
+                convItem.updatedAt = assistantMsgResult.timestamp;
+            }
+
+            // Render Assistant Message if still on same conversation
+            if (activeConversation && activeConversation.id === targetConvId) {
+                if (!activeConversation.messages.some(m => m.id === assistantMsgResult.id)) {
+                    activeConversation.messages.push(assistantMsgResult);
+                }
+                appendMessageToStream(assistantMsgResult, true);
+                renderConversationsList();
+            }
         } catch (err) {
-            console.error('StudyOS: Chat message error', err);
+            console.error('StudyOS: Chat message workflow error', err);
             removeTypingIndicator();
-            const errorDiv = document.createElement('div');
-            errorDiv.className = 'text-center p-3 text-xs text-error bg-error-container/20 rounded-xl border border-error/40 my-2';
-            errorDiv.textContent = 'Error processing message: ' + (err.message || 'Please try again.');
-            chatStream.appendChild(errorDiv);
+            if (activeConversation && activeConversation.id === targetConvId) {
+                const errorDiv = document.createElement('div');
+                errorDiv.className = 'text-center p-3 text-xs text-error bg-error-container/20 rounded-xl border border-error/40 my-2';
+                errorDiv.textContent = 'Error processing message: ' + (err.message || 'Please try again.');
+                chatStream.appendChild(errorDiv);
+            }
+            if (window.StudyOSUI) {
+                window.StudyOSUI.toast(err.message || 'Failed to send message', 'error');
+            }
         } finally {
             isResponding = false;
+            setInputDisabled(false);
+            if (chatInput) chatInput.focus();
         }
     }
 
     // ----------------------------------------------------
-    // 7. CONVERSATION ACTIONS (CREATE / DELETE)
+    // 7. CONVERSATION ACTIONS (CREATE, RENAME, DELETE)
     // ----------------------------------------------------
     async function handleNewChat() {
-        if (!folderId || !window.ChatService) return;
+        if (!folderId || !window.ChatService || isResponding) return;
         try {
-            const folderName = currentFolder ? currentFolder.name : 'Study';
-            const newConv = await window.ChatService.createConversation(folderId, `${folderName} Chat`);
-            activeConversation = newConv;
-            await loadConversations();
+            const newConv = await window.ChatService.createConversation(folderId);
+            conversations.unshift(newConv);
+            renderConversationsList();
+            await selectConversation(newConv.id);
             if (chatInput) chatInput.focus();
         } catch (err) {
             console.error('StudyOS: Failed to create conversation', err);
+            if (window.StudyOSUI) {
+                window.StudyOSUI.toast(err.message || 'Failed to create conversation', 'error');
+            }
+        }
+    }
+
+    async function promptRenameConversation(convId) {
+        if (!convId || !window.ChatService) return;
+        const conv = conversations.find(c => c.id === convId) || (activeConversation && activeConversation.id === convId ? activeConversation : null);
+        if (!conv) return;
+
+        if (!window.StudyOSUI || typeof window.StudyOSUI.prompt !== 'function') {
+            console.error('StudyOSUI.prompt not available');
+            return;
+        }
+
+        const newTitle = await window.StudyOSUI.prompt({
+            title: 'Rename Conversation',
+            message: 'Enter a new title for this conversation:',
+            label: 'Conversation Title',
+            defaultValue: conv.title || '',
+            placeholder: 'e.g., Biology Review Session',
+            confirmText: 'Rename',
+            cancelText: 'Cancel',
+            icon: 'edit',
+            validate: (val) => {
+                const trimmed = val ? val.trim() : '';
+                if (!trimmed) return 'Title cannot be empty.';
+                if (trimmed.length > 120) return 'Title cannot exceed 120 characters.';
+                return null;
+            }
+        });
+
+        if (!newTitle || newTitle.trim() === conv.title) return;
+
+        try {
+            const updated = await window.ChatService.renameConversation(convId, newTitle.trim());
+            conv.title = updated.title;
+            conv.titleManuallySet = true;
+            if (activeConversation && activeConversation.id === convId) {
+                activeConversation.title = updated.title;
+                activeConversation.titleManuallySet = true;
+                renderActiveConversationHeader();
+            }
+            renderConversationsList();
+            if (window.StudyOSUI) {
+                window.StudyOSUI.toast('Conversation renamed successfully', 'success');
+            }
+        } catch (err) {
+            console.error('StudyOS: Failed to rename conversation', err);
+            if (window.StudyOSUI) {
+                window.StudyOSUI.toast(err.message || 'Failed to rename conversation', 'error');
+            }
         }
     }
 
@@ -409,12 +628,37 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     async function confirmDeleteConversation() {
         if (!conversationPendingDeleteId || !window.ChatService) return;
+        const idToDelete = conversationPendingDeleteId;
+
         try {
-            await window.ChatService.deleteConversation(conversationPendingDeleteId);
+            await window.ChatService.deleteConversation(idToDelete);
             closeDeleteModal();
-            await loadConversations();
+
+            // Remove from local conversations list
+            conversations = conversations.filter(c => c.id !== idToDelete);
+
+            // If deleted conversation was active
+            if (activeConversation && activeConversation.id === idToDelete) {
+                if (conversations.length > 0) {
+                    await selectConversation(conversations[0].id);
+                } else {
+                    // Create fresh default chat if no conversations remain
+                    const freshConv = await window.ChatService.createConversation(folderId);
+                    conversations = [freshConv];
+                    await selectConversation(freshConv.id);
+                }
+            } else {
+                renderConversationsList();
+            }
+
+            if (window.StudyOSUI) {
+                window.StudyOSUI.toast('Conversation deleted', 'info');
+            }
         } catch (err) {
             console.error('StudyOS: Failed to delete conversation', err);
+            if (window.StudyOSUI) {
+                window.StudyOSUI.toast(err.message || 'Failed to delete conversation', 'error');
+            }
         }
     }
 
@@ -432,6 +676,24 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     if (newChatBtn) {
         newChatBtn.addEventListener('click', handleNewChat);
+    }
+
+    if (renameChatBtn) {
+        renameChatBtn.addEventListener('click', () => {
+            if (activeConversation) {
+                promptRenameConversation(activeConversation.id);
+            }
+        });
+    }
+
+    if (activeChatTitle) {
+        activeChatTitle.classList.add('cursor-pointer', 'hover:opacity-80', 'transition-opacity');
+        activeChatTitle.title = 'Click to rename conversation';
+        activeChatTitle.addEventListener('click', () => {
+            if (activeConversation) {
+                promptRenameConversation(activeConversation.id);
+            }
+        });
     }
 
     if (deleteChatBtn) {
