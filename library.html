@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html class="dark" lang="en" style="">
 
 <head>
@@ -350,82 +350,15 @@
             </div>
         </section>
         <!-- Recently Accessed -->
-        <section class="mb-14">
+        <section id="recently-accessed-section" class="mb-14 hidden">
             <div class="flex items-center justify-between mb-6">
                 <h3 class="font-headline-md text-headline-md text-on-surface flex items-center gap-2">
                     <span class="material-symbols-outlined text-primary text-[20px]">history</span>
                     Recently Accessed
                 </h3>
-                <button
-                    class="text-primary font-label-md text-label-md hover:underline underline-offset-4 opacity-80 hover:opacity-100 transition-opacity">View
-                    History</button>
             </div>
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
-                <!-- Card 1 -->
-                <div
-                    class="bg-surface-container/60 backdrop-blur-md rounded-xl p-5 border border-outline-variant/30 hover:border-primary/40 hover:bg-surface-container transition-all cursor-pointer group flex items-start gap-4">
-                    <div
-                        class="w-12 h-12 rounded-lg bg-surface-variant flex items-center justify-center flex-shrink-0 group-hover:scale-110 transition-transform duration-300">
-                        <span class="material-symbols-outlined text-tertiary">science</span>
-                    </div>
-                    <div class="flex-1 min-w-0">
-                        <p class="font-code-sm text-code-sm text-on-surface-variant mb-1 truncate">Organic Chemistry</p>
-                        <h4
-                            class="font-label-md text-label-md text-on-surface truncate mb-3 group-hover:text-primary transition-colors">
-                            Reaction Mechanisms Ch. 4</h4>
-                        <!-- Progress -->
-                        <div class="w-full h-1.5 bg-surface-container-highest rounded-full overflow-hidden">
-                            <div
-                                class="h-full bg-primary w-[75%] rounded-full shadow-[0_0_8px_rgba(46,91,255,0.6)] relative">
-                                <div class="absolute inset-0 bg-white/20 animate-pulse"></div>
-                            </div>
-                        </div>
-                        <p class="font-code-sm text-code-sm text-on-surface-variant mt-2 text-right text-[11px]">75%
-                            Mastered</p>
-                    </div>
-                </div>
-                <!-- Card 2 -->
-                <div
-                    class="bg-surface-container/60 backdrop-blur-md rounded-xl p-5 border border-outline-variant/30 hover:border-primary/40 hover:bg-surface-container transition-all cursor-pointer group flex items-start gap-4">
-                    <div
-                        class="w-12 h-12 rounded-lg bg-surface-variant flex items-center justify-center flex-shrink-0 group-hover:scale-110 transition-transform duration-300">
-                        <span class="material-symbols-outlined text-secondary">calculate</span>
-                    </div>
-                    <div class="flex-1 min-w-0">
-                        <p class="font-code-sm text-code-sm text-on-surface-variant mb-1 truncate">Calculus III</p>
-                        <h4
-                            class="font-label-md text-label-md text-on-surface truncate mb-3 group-hover:text-primary transition-colors">
-                            Vector Fields Practice</h4>
-                        <!-- Progress -->
-                        <div class="w-full h-1.5 bg-surface-container-highest rounded-full overflow-hidden">
-                            <div class="h-full bg-secondary w-[40%] rounded-full relative"></div>
-                        </div>
-                        <p class="font-code-sm text-code-sm text-on-surface-variant mt-2 text-right text-[11px]">40%
-                            Mastered</p>
-                    </div>
-                </div>
-                <!-- Card 3 -->
-                <div
-                    class="bg-surface-container/60 backdrop-blur-md rounded-xl p-5 border border-outline-variant/30 hover:border-primary/40 hover:bg-surface-container transition-all cursor-pointer group flex items-start gap-4">
-                    <div
-                        class="w-12 h-12 rounded-lg bg-surface-variant flex items-center justify-center flex-shrink-0 group-hover:scale-110 transition-transform duration-300">
-                        <span class="material-symbols-outlined text-tertiary-fixed-dim">trending_up</span>
-                    </div>
-                    <div class="flex-1 min-w-0">
-                        <p class="font-code-sm text-code-sm text-on-surface-variant mb-1 truncate">Macroeconomics</p>
-                        <h4
-                            class="font-label-md text-label-md text-on-surface truncate mb-3 group-hover:text-primary transition-colors">
-                            Fiscal Policy Notes</h4>
-                        <!-- Progress -->
-                        <div class="w-full h-1.5 bg-surface-container-highest rounded-full overflow-hidden">
-                            <div
-                                class="h-full bg-tertiary-fixed-dim w-[90%] rounded-full shadow-[0_0_8px_rgba(183,200,225,0.4)] relative">
-                            </div>
-                        </div>
-                        <p class="font-code-sm text-code-sm text-on-surface-variant mt-2 text-right text-[11px]">90%
-                            Mastered</p>
-                    </div>
-                </div>
+            <div id="recent-folders-grid" class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <!-- Dynamically populated by js/library.js -->
             </div>
         </section>
         <!-- All Folders Grid -->
@@ -461,6 +394,7 @@
         </section>
     </main>
     <script src="js/auth.js"></script>
+    <script src="js/ui-system.js"></script>
     <script src="js/library.js"></script>
 </body>
 

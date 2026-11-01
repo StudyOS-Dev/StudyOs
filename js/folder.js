@@ -1,11 +1,14 @@
 /**
- * StudyOS - Folder AI Chat Controller (Simulated Educational Workspace)
+ * StudyOS - Folder AI Chat Controller (MongoDB-Backed Workspace with Context Attachments)
  * 
  * Manages the AI chat experience scoped to a specific folder:
- * - Scoped persistence in localStorage via ChatService
- * - Conversation management (list, switch, create, delete)
+ * - Persistent storage via ChatService & MongoDB Atlas
+ * - Selective context attachment of Notes and Resources to conversations
+ * - Multi-item browsing, selection, and live pill rendering
+ * - Conversation management (list, switch, create, rename, delete)
  * - Message rendering with simulated AI indicators
- * - Quick prompt chips and automated replies
+ * - Quick prompt chips and automated educational replies
+ * - Auto-titling on first prompt and manual rename protections
  */
 
 document.addEventListener('DOMContentLoaded', async () => {
@@ -17,16 +20,33 @@ document.addEventListener('DOMContentLoaded', async () => {
     const urlParams = new URLSearchParams(window.location.search);
     const folderId = urlParams.get('id');
 
-    // DOM Elements
+    // DOM Elements - Chat Workspace
     const conversationsList = document.getElementById('conversations-list');
     const newChatBtn = document.getElementById('new-chat-btn');
     const deleteChatBtn = document.getElementById('delete-chat-btn');
+    const renameChatBtn = document.getElementById('rename-chat-btn');
     const chatStream = document.getElementById('chat-stream');
     const chatForm = document.getElementById('chat-form');
     const chatInput = document.getElementById('chat-input');
+    const chatSendBtn = document.getElementById('chat-send-btn');
     const activeChatTitle = document.getElementById('active-chat-title');
     const jumpToNotes = document.getElementById('jump-to-notes');
     const jumpToResources = document.getElementById('jump-to-resources');
+
+    // DOM Elements - Context Attachments
+    const openAttachmentsBtn = document.getElementById('open-attachments-btn');
+    const attachmentsContextBar = document.getElementById('attachments-context-bar');
+    const attachmentsModal = document.getElementById('attachments-modal');
+    const attachmentsModalClose = document.getElementById('attachments-modal-close');
+    const attachmentsModalCancel = document.getElementById('attachments-modal-cancel');
+    const attachmentsModalConfirm = document.getElementById('attachments-modal-confirm');
+    const tabNotesBtn = document.getElementById('tab-notes-btn');
+    const tabResourcesBtn = document.getElementById('tab-resources-btn');
+    const modalNotesList = document.getElementById('modal-notes-list');
+    const modalResourcesList = document.getElementById('modal-resources-list');
+    const modalNotesBadge = document.getElementById('modal-notes-badge');
+    const modalResourcesBadge = document.getElementById('modal-resources-badge');
+    const modalSelectionCount = document.getElementById('modal-selection-count');
 
     // Delete Modal Elements
     const deleteModal = document.getElementById('delete-chat-modal');
@@ -39,6 +59,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     let activeConversation = null;
     let isResponding = false;
     let conversationPendingDeleteId = null;
+    let activeSelectionRequestId = 0;
+
+    // Attachments staged inside the modal (key: `${type}:${itemId}`, value: attachmentObject)
+    let stagedAttachments = new Map();
 
     // ----------------------------------------------------
     // 2. HELPER UTILITIES
@@ -63,9 +87,25 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (minutes < 60) return `${minutes}m ago`;
         const hours = Math.floor(minutes / 60);
         if (hours < 24) return `${hours}h ago`;
-        const days = Math.floor(hours / 24);
+        const days = Math.floor(days / 24);
         if (days < 30) return `${days}d ago`;
         return date.toLocaleDateString();
+    }
+
+    function stripHTMLToPlaintext(html) {
+        if (!html || typeof html !== 'string') return '';
+        const temp = document.createElement('div');
+        temp.innerHTML = html;
+        return (temp.textContent || temp.innerText || '').trim();
+    }
+
+    function getResourceIcon(filename = '') {
+        const ext = '.' + filename.split('.').pop().toLowerCase();
+        if (ext === '.pdf') return 'picture_as_pdf';
+        if (['.txt', '.md'].includes(ext)) return 'article';
+        if (['.png', '.jpg', '.jpeg', '.webp'].includes(ext)) return 'image';
+        if (['.pptx', '.ppt', '.ppsx'].includes(ext)) return 'slideshow';
+        return 'attach_file';
     }
 
     function renderMathIfAvailable(el) {
@@ -83,19 +123,57 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
     }
 
+    function setInputDisabled(disabled) {
+        if (chatInput) chatInput.disabled = disabled;
+        if (chatSendBtn) {
+            chatSendBtn.disabled = disabled;
+            if (disabled) {
+                chatSendBtn.classList.add('opacity-50', 'cursor-not-allowed');
+            } else {
+                chatSendBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+            }
+        }
+        if (openAttachmentsBtn) {
+            openAttachmentsBtn.disabled = disabled;
+            if (disabled) {
+                openAttachmentsBtn.classList.add('opacity-50', 'pointer-events-none');
+            } else {
+                openAttachmentsBtn.classList.remove('opacity-50', 'pointer-events-none');
+            }
+        }
+    }
+
     // ----------------------------------------------------
     // 3. INITIALIZATION
     // ----------------------------------------------------
     async function init() {
-        if (!folderId) return;
+        if (!folderId) {
+            if (window.StudyOSUI) {
+                window.StudyOSUI.toast('No folder specified. Redirecting to Library...', 'error');
+            }
+            setTimeout(() => { window.location.href = 'library.html'; }, 1500);
+            return;
+        }
 
         // Load folder metadata for context
         try {
-            const currentUser = JSON.parse(localStorage.getItem('currentUser'));
-            if (currentUser) {
-                const allFolders = JSON.parse(localStorage.getItem('folders')) || {};
-                const userFolders = allFolders[currentUser.email] || [];
-                currentFolder = userFolders.find(f => f.id === folderId) || null;
+            if (window.currentWorkspaceFolder) {
+                currentFolder = window.currentWorkspaceFolder;
+            } else {
+                const res = await fetch(`/api/folders/${encodeURIComponent(folderId)}`, {
+                    headers: { 'Accept': 'application/json' },
+                    credentials: 'same-origin'
+                });
+                if (res.ok) {
+                    const data = await res.json();
+                    currentFolder = data.folder || data;
+                } else if (res.status === 404) {
+                    if (window.StudyOSUI) {
+                        window.StudyOSUI.toast('Folder not found. Redirecting to Library...', 'error');
+                    }
+                    setTimeout(() => { window.location.href = 'library.html'; }, 1500);
+                    return;
+                }
             }
         } catch (e) {
             console.error('StudyOS: Error reading folder metadata', e);
@@ -111,24 +189,75 @@ document.addEventListener('DOMContentLoaded', async () => {
     async function loadConversations() {
         if (!window.ChatService) return;
 
-        conversations = await window.ChatService.getConversationsByFolder(folderId);
+        try {
+            conversations = await window.ChatService.getConversationsByFolder(folderId);
 
-        if (conversations.length === 0) {
-            const folderName = currentFolder ? currentFolder.name : 'Workspace';
-            const initialConv = await window.ChatService.createConversation(folderId, `${folderName} Overview`);
-            conversations = [initialConv];
-            activeConversation = initialConv;
-        } else {
-            // Keep active or select first
-            if (!activeConversation || !conversations.some(c => c.id === activeConversation.id)) {
-                activeConversation = conversations[0];
+            if (conversations.length === 0) {
+                // Initialize default conversation titled "New Chat" with 0 attachments
+                const initialConv = await window.ChatService.createConversation(folderId);
+                conversations = [initialConv];
+                await selectConversation(initialConv.id);
             } else {
-                activeConversation = conversations.find(c => c.id === activeConversation.id);
+                // Keep active or select first
+                const targetId = (activeConversation && conversations.some(c => c.id === activeConversation.id))
+                    ? activeConversation.id
+                    : conversations[0].id;
+                await selectConversation(targetId);
             }
+        } catch (err) {
+            console.error('StudyOS: Failed to load conversations', err);
+            if (window.StudyOSUI) {
+                window.StudyOSUI.toast(err.message || 'Failed to load conversations from server', 'error');
+            }
+            renderEmptyState();
+        }
+    }
+
+    /**
+     * Select a conversation by ID and load its complete message history and attachments.
+     */
+    async function selectConversation(convId) {
+        if (!convId || !window.ChatService) return;
+        const reqId = ++activeSelectionRequestId;
+
+        // Check if full conversation with messages is in memory
+        let conv = conversations.find(c => c.id === convId);
+
+        activeConversation = conv || { id: convId, title: 'Chat', messages: [], attachments: [] };
+        renderActiveConversationHeader();
+        renderConversationsList();
+        renderAttachmentsBar();
+
+        // If messages already present, render them immediately
+        if (conv && Array.isArray(conv.messages) && conv.messages.length > 0) {
+            renderActiveConversation();
+            return;
         }
 
-        renderConversationsList();
-        renderActiveConversation();
+        // Otherwise fetch full conversation from server
+        try {
+            const fullConv = await window.ChatService.getConversationById(convId);
+            if (reqId !== activeSelectionRequestId) return; // Stale request guard
+
+            if (fullConv) {
+                activeConversation = fullConv;
+                const idx = conversations.findIndex(c => c.id === convId);
+                if (idx !== -1) {
+                    conversations[idx] = fullConv;
+                }
+                renderActiveConversationHeader();
+                renderConversationsList();
+                renderActiveConversation();
+                renderAttachmentsBar();
+            }
+        } catch (err) {
+            if (reqId === activeSelectionRequestId) {
+                console.error('StudyOS: Error loading full conversation', err);
+                if (window.StudyOSUI) {
+                    window.StudyOSUI.toast('Failed to load conversation history', 'error');
+                }
+            }
+        }
     }
 
     // ----------------------------------------------------
@@ -148,36 +277,53 @@ document.addEventListener('DOMContentLoaded', async () => {
             }`;
             item.dataset.conversationId = conv.id;
 
-            const msgCount = (conv.messages || []).length;
+            const msgCount = typeof conv.messageCount === 'number'
+                ? conv.messageCount
+                : (Array.isArray(conv.messages) ? conv.messages.length : 0);
+
+            const attCount = Array.isArray(conv.attachments) ? conv.attachments.length : 0;
 
             item.innerHTML = `
                 <div class="min-w-0 flex-1 pr-2">
                     <div class="flex items-center gap-1.5 mb-1">
                         <span class="material-symbols-outlined text-[15px] ${isActive ? 'text-primary' : 'text-on-surface-variant'}">chat</span>
                         <h4 class="font-headline-md text-xs font-semibold text-on-surface truncate group-hover:text-primary transition-colors">
-                            ${escapeHTML(conv.title || 'Conversation')}
+                            ${escapeHTML(conv.title || 'New Chat')}
                         </h4>
                     </div>
                     <div class="flex items-center gap-2 text-[10px] font-code-sm text-on-surface-variant/60">
                         <span>${timeAgo(conv.updatedAt)}</span>
                         <span>•</span>
-                        <span>${msgCount} message${msgCount !== 1 ? 's' : ''}</span>
+                        <span>${msgCount} msg${msgCount !== 1 ? 's' : ''}</span>
+                        ${attCount > 0 ? `<span>•</span><span class="text-primary font-medium flex items-center gap-0.5"><span class="material-symbols-outlined text-[11px]">attachment</span>${attCount}</span>` : ''}
                     </div>
                 </div>
-                <button type="button" class="btn-del-conv p-1 text-on-surface-variant/40 hover:text-error hover:bg-error-container/20 rounded-md transition-colors opacity-0 group-hover:opacity-100" title="Delete conversation">
-                    <span class="material-symbols-outlined text-[16px]">close</span>
-                </button>
+                <div class="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                    <button type="button" class="btn-rename-conv p-1 text-on-surface-variant/50 hover:text-primary hover:bg-primary-container/20 rounded-md transition-colors" title="Rename conversation">
+                        <span class="material-symbols-outlined text-[15px]">edit</span>
+                    </button>
+                    <button type="button" class="btn-del-conv p-1 text-on-surface-variant/50 hover:text-error hover:bg-error-container/20 rounded-md transition-colors" title="Delete conversation">
+                        <span class="material-symbols-outlined text-[15px]">close</span>
+                    </button>
+                </div>
             `;
 
-            // Click on conversation to switch
+            // Click on conversation item to switch
             item.addEventListener('click', (e) => {
-                if (e.target.closest('.btn-del-conv')) return;
-                activeConversation = conv;
-                renderConversationsList();
-                renderActiveConversation();
+                if (e.target.closest('.btn-del-conv') || e.target.closest('.btn-rename-conv')) return;
+                selectConversation(conv.id);
             });
 
-            // Delete single conversation button
+            // Rename button in item
+            const renameBtn = item.querySelector('.btn-rename-conv');
+            if (renameBtn) {
+                renameBtn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    promptRenameConversation(conv.id);
+                });
+            }
+
+            // Delete button in item
             const delBtn = item.querySelector('.btn-del-conv');
             if (delBtn) {
                 delBtn.addEventListener('click', (e) => {
@@ -191,19 +337,433 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     // ----------------------------------------------------
-    // 5. RENDERING MESSAGES STREAM
+    // 5. ATTACHMENT PILLS & CONTEXT MANAGEMENT
     // ----------------------------------------------------
+    function renderAttachmentsBar() {
+        if (!attachmentsContextBar) return;
+
+        const attachments = (activeConversation && Array.isArray(activeConversation.attachments))
+            ? activeConversation.attachments
+            : [];
+
+        // Update attach button badge / active indicator
+        if (openAttachmentsBtn) {
+            if (attachments.length > 0) {
+                openAttachmentsBtn.className = 'mr-2 p-2 rounded-xl bg-primary-container text-on-primary-container border border-primary transition-all flex items-center justify-center cursor-pointer shrink-0 shadow-sm';
+            } else {
+                openAttachmentsBtn.className = 'mr-2 p-2 rounded-xl bg-surface-variant/40 hover:bg-primary-container/20 text-on-surface-variant hover:text-primary border border-outline-variant/40 hover:border-primary/40 transition-all flex items-center justify-center cursor-pointer shrink-0';
+            }
+        }
+
+        if (attachments.length === 0) {
+            attachmentsContextBar.classList.add('hidden');
+            attachmentsContextBar.innerHTML = '';
+            return;
+        }
+
+        attachmentsContextBar.classList.remove('hidden');
+        attachmentsContextBar.innerHTML = '';
+
+        // Prefix header
+        const label = document.createElement('span');
+        label.className = 'text-[11px] font-code-sm text-on-surface-variant/70 flex items-center gap-1 shrink-0 mr-1';
+        label.innerHTML = `
+            <span class="material-symbols-outlined text-[13px] text-primary">tune</span>
+            <span>Context (${attachments.length}):</span>
+        `;
+        attachmentsContextBar.appendChild(label);
+
+        // Render each attachment pill
+        attachments.forEach(att => {
+            const isNote = att.type === 'note';
+            const pill = document.createElement('span');
+            pill.className = `inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-label-md transition-all ${
+                isNote
+                    ? 'bg-primary-container/20 text-primary border border-primary-container/40'
+                    : 'bg-surface-variant/60 text-on-surface border border-outline-variant/40'
+            }`;
+
+            const iconName = isNote ? 'description' : getResourceIcon(att.name);
+
+            pill.innerHTML = `
+                <span class="material-symbols-outlined text-[14px] shrink-0">${iconName}</span>
+                <span class="max-w-[130px] sm:max-w-[160px] truncate" title="${escapeHTML(att.name)}">${escapeHTML(att.name)}</span>
+                <span class="text-[9px] font-mono uppercase px-1 py-0.2 rounded bg-surface/50 opacity-70">${isNote ? 'Note' : 'File'}</span>
+                <button type="button" class="btn-remove-att text-on-surface-variant hover:text-error transition-colors p-0.5 rounded cursor-pointer ml-0.5" title="Remove attachment">
+                    <span class="material-symbols-outlined text-[13px]">close</span>
+                </button>
+            `;
+
+            const removeBtn = pill.querySelector('.btn-remove-att');
+            if (removeBtn) {
+                removeBtn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    handleRemoveAttachment(att.itemId, att.type);
+                });
+            }
+
+            attachmentsContextBar.appendChild(pill);
+        });
+
+        // "+ Add Context" button pill
+        const addMoreBtn = document.createElement('button');
+        addMoreBtn.type = 'button';
+        addMoreBtn.id = 'btn-add-more-context';
+        addMoreBtn.className = 'inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-code-sm text-primary hover:bg-primary-container/20 border border-dashed border-primary/40 transition-colors cursor-pointer';
+        addMoreBtn.innerHTML = `
+            <span class="material-symbols-outlined text-[13px]">add</span>
+            <span>Add More</span>
+        `;
+        addMoreBtn.addEventListener('click', openAttachmentsModal);
+        attachmentsContextBar.appendChild(addMoreBtn);
+    }
+
+    async function handleRemoveAttachment(itemId, type) {
+        if (!activeConversation || !window.ChatService) return;
+
+        const updated = (activeConversation.attachments || []).filter(
+            a => !(a.itemId === itemId && a.type === type)
+        );
+
+        try {
+            await window.ChatService.updateAttachments(activeConversation.id, updated);
+            activeConversation.attachments = updated;
+
+            const convItem = conversations.find(c => c.id === activeConversation.id);
+            if (convItem) convItem.attachments = updated;
+
+            renderAttachmentsBar();
+            renderConversationsList();
+
+            if (window.StudyOSUI) {
+                window.StudyOSUI.toast('Context attachment removed', 'info');
+            }
+        } catch (err) {
+            console.error('StudyOS: Failed to remove attachment', err);
+            if (window.StudyOSUI) {
+                window.StudyOSUI.toast(err.message || 'Failed to remove attachment', 'error');
+            }
+        }
+    }
+
+    // ----------------------------------------------------
+    // 6. ATTACHMENTS MODAL WORKFLOW
+    // ----------------------------------------------------
+    function openAttachmentsModal() {
+        if (!activeConversation) return;
+
+        // Populate staged attachments from active conversation
+        stagedAttachments.clear();
+        (activeConversation.attachments || []).forEach(a => {
+            stagedAttachments.set(`${a.type}:${a.itemId}`, { ...a });
+        });
+
+        // Switch to Notes tab by default
+        switchModalTab('notes');
+
+        if (attachmentsModal) {
+            attachmentsModal.classList.remove('hidden');
+        }
+
+        loadAndRenderAttachmentsModal();
+    }
+
+    function closeAttachmentsModal() {
+        if (attachmentsModal) {
+            attachmentsModal.classList.add('hidden');
+        }
+        stagedAttachments.clear();
+    }
+
+    function switchModalTab(tab) {
+        if (!tabNotesBtn || !tabResourcesBtn || !modalNotesList || !modalResourcesList) return;
+
+        if (tab === 'notes') {
+            tabNotesBtn.className = 'flex-1 py-1.5 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 bg-primary-container/20 text-primary border border-primary-container/40 transition-all cursor-pointer';
+            tabResourcesBtn.className = 'flex-1 py-1.5 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 text-on-surface-variant hover:text-on-surface hover:bg-surface-variant/40 border border-outline-variant/30 transition-all cursor-pointer';
+            modalNotesList.classList.remove('hidden');
+            modalResourcesList.classList.add('hidden');
+        } else {
+            tabResourcesBtn.className = 'flex-1 py-1.5 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 bg-primary-container/20 text-primary border border-primary-container/40 transition-all cursor-pointer';
+            tabNotesBtn.className = 'flex-1 py-1.5 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 text-on-surface-variant hover:text-on-surface hover:bg-surface-variant/40 border border-outline-variant/30 transition-all cursor-pointer';
+            modalResourcesList.classList.remove('hidden');
+            modalNotesList.classList.add('hidden');
+        }
+    }
+
+    function updateModalSelectionCount() {
+        if (!modalSelectionCount) return;
+        const count = stagedAttachments.size;
+        modalSelectionCount.textContent = `${count} item${count !== 1 ? 's' : ''} selected`;
+    }
+
+    async function loadAndRenderAttachmentsModal() {
+        if (!modalNotesList || !modalResourcesList) return;
+
+        modalNotesList.innerHTML = '<div class="p-6 text-center text-xs text-on-surface-variant">Loading folder notes...</div>';
+        modalResourcesList.innerHTML = '<div class="p-6 text-center text-xs text-on-surface-variant">Loading folder resources...</div>';
+
+        let notes = [];
+        let resources = [];
+
+        try {
+            if (window.NotesService && typeof window.NotesService.getNotesByFolder === 'function') {
+                notes = await window.NotesService.getNotesByFolder(folderId);
+            }
+        } catch (e) {
+            console.error('StudyOS: Failed to load notes for modal:', e);
+        }
+
+        try {
+            if (window.ResourcesService && typeof window.ResourcesService.getResourcesByFolder === 'function') {
+                resources = await window.ResourcesService.getResourcesByFolder(folderId);
+            }
+        } catch (e) {
+            console.error('StudyOS: Failed to load resources for modal:', e);
+        }
+
+        if (modalNotesBadge) modalNotesBadge.textContent = notes.length;
+        if (modalResourcesBadge) modalResourcesBadge.textContent = resources.length;
+
+        renderModalNotes(notes);
+        renderModalResources(resources);
+        updateModalSelectionCount();
+    }
+
+    function renderModalNotes(notes) {
+        if (!modalNotesList) return;
+        modalNotesList.innerHTML = '';
+
+        if (notes.length === 0) {
+            modalNotesList.innerHTML = `
+                <div class="p-6 text-center text-xs text-on-surface-variant/70 border border-dashed border-outline-variant/30 rounded-xl my-2">
+                    <span class="material-symbols-outlined text-[24px] text-on-surface-variant/40 block mb-1">note_stack</span>
+                    No notes found in this folder. Create notes in the Notes workspace to attach them as context.
+                </div>
+            `;
+            return;
+        }
+
+        notes.forEach(note => {
+            const isChecked = stagedAttachments.has(`note:${note.id}`);
+            const plainSnippet = stripHTMLToPlaintext(note.content).slice(0, 100);
+
+            const row = document.createElement('label');
+            row.className = `p-3 rounded-xl border flex items-center justify-between gap-3 cursor-pointer transition-all ${
+                isChecked
+                    ? 'bg-primary-container/15 border-primary-container/50'
+                    : 'bg-surface-variant/30 border-outline-variant/30 hover:border-outline-variant/60 hover:bg-surface-variant/50'
+            }`;
+
+            row.innerHTML = `
+                <div class="flex items-start gap-2.5 min-w-0 flex-1">
+                    <span class="material-symbols-outlined text-[18px] text-primary shrink-0 mt-0.5">description</span>
+                    <div class="min-w-0 flex-1">
+                        <h4 class="text-xs font-semibold text-on-surface truncate">${escapeHTML(note.title || 'Untitled Note')}</h4>
+                        <p class="text-[11px] text-on-surface-variant/70 truncate mt-0.5">${escapeHTML(plainSnippet || 'Empty note content')}</p>
+                    </div>
+                </div>
+                <input type="checkbox" class="modal-checkbox rounded bg-surface-variant border-outline-variant text-primary focus:ring-primary w-4 h-4 cursor-pointer shrink-0"
+                    data-type="note" data-id="${note.id}" data-name="${escapeHTML(note.title || 'Untitled Note')}" ${isChecked ? 'checked' : ''}>
+            `;
+
+            const checkbox = row.querySelector('.modal-checkbox');
+            checkbox.addEventListener('change', () => {
+                const key = `note:${note.id}`;
+                if (checkbox.checked) {
+                    stagedAttachments.set(key, {
+                        type: 'note',
+                        itemId: note.id,
+                        name: note.title || 'Untitled Note',
+                        mimeType: 'text/html'
+                    });
+                    row.className = 'p-3 rounded-xl border flex items-center justify-between gap-3 cursor-pointer transition-all bg-primary-container/15 border-primary-container/50';
+                } else {
+                    stagedAttachments.delete(key);
+                    row.className = 'p-3 rounded-xl border flex items-center justify-between gap-3 cursor-pointer transition-all bg-surface-variant/30 border-outline-variant/30 hover:border-outline-variant/60 hover:bg-surface-variant/50';
+                }
+                updateModalSelectionCount();
+            });
+
+            modalNotesList.appendChild(row);
+        });
+    }
+
+    function renderModalResources(resources) {
+        if (!modalResourcesList) return;
+        modalResourcesList.innerHTML = '';
+
+        if (resources.length === 0) {
+            modalResourcesList.innerHTML = `
+                <div class="p-6 text-center text-xs text-on-surface-variant/70 border border-dashed border-outline-variant/30 rounded-xl my-2">
+                    <span class="material-symbols-outlined text-[24px] text-on-surface-variant/40 block mb-1">upload_file</span>
+                    No resources uploaded to this folder. Upload documents in the Resources workspace to attach them as context.
+                </div>
+            `;
+            return;
+        }
+
+        resources.forEach(res => {
+            const isChecked = stagedAttachments.has(`resource:${res.id}`);
+            const iconName = getResourceIcon(res.name);
+            const ext = (res.name || '').includes('.') ? ('.' + res.name.split('.').pop().toLowerCase()) : '';
+            const isExtractableText = ['.txt', '.md'].includes(ext);
+
+            const row = document.createElement('label');
+            row.className = `p-3 rounded-xl border flex items-center justify-between gap-3 cursor-pointer transition-all ${
+                isChecked
+                    ? 'bg-primary-container/15 border-primary-container/50'
+                    : 'bg-surface-variant/30 border-outline-variant/30 hover:border-outline-variant/60 hover:bg-surface-variant/50'
+            }`;
+
+            row.innerHTML = `
+                <div class="flex items-start gap-2.5 min-w-0 flex-1">
+                    <span class="material-symbols-outlined text-[18px] text-primary shrink-0 mt-0.5">${iconName}</span>
+                    <div class="min-w-0 flex-1">
+                        <div class="flex items-center gap-1.5">
+                            <h4 class="text-xs font-semibold text-on-surface truncate">${escapeHTML(res.name)}</h4>
+                            <span class="text-[9px] font-mono px-1 py-0.2 rounded ${isExtractableText ? 'bg-primary/20 text-primary' : 'bg-surface-variant text-on-surface-variant'}">${ext.toUpperCase().replace('.', '') || 'FILE'}</span>
+                        </div>
+                        <p class="text-[11px] text-on-surface-variant/70 truncate mt-0.5">
+                            ${isExtractableText ? 'Full text readable as context' : 'Binary document: metadata included as reference'}
+                        </p>
+                    </div>
+                </div>
+                <input type="checkbox" class="modal-checkbox rounded bg-surface-variant border-outline-variant text-primary focus:ring-primary w-4 h-4 cursor-pointer shrink-0"
+                    data-type="resource" data-id="${res.id}" data-name="${escapeHTML(res.name)}" data-mime="${res.mimeType || ''}" ${isChecked ? 'checked' : ''}>
+            `;
+
+            const checkbox = row.querySelector('.modal-checkbox');
+            checkbox.addEventListener('change', () => {
+                const key = `resource:${res.id}`;
+                if (checkbox.checked) {
+                    stagedAttachments.set(key, {
+                        type: 'resource',
+                        itemId: res.id,
+                        name: res.name,
+                        mimeType: res.mimeType || ''
+                    });
+                    row.className = 'p-3 rounded-xl border flex items-center justify-between gap-3 cursor-pointer transition-all bg-primary-container/15 border-primary-container/50';
+                } else {
+                    stagedAttachments.delete(key);
+                    row.className = 'p-3 rounded-xl border flex items-center justify-between gap-3 cursor-pointer transition-all bg-surface-variant/30 border-outline-variant/30 hover:border-outline-variant/60 hover:bg-surface-variant/50';
+                }
+                updateModalSelectionCount();
+            });
+
+            modalResourcesList.appendChild(row);
+        });
+    }
+
+    async function handleConfirmAttachmentsModal() {
+        if (!activeConversation || !window.ChatService) return;
+
+        const newAttachments = Array.from(stagedAttachments.values());
+
+        try {
+            await window.ChatService.updateAttachments(activeConversation.id, newAttachments);
+            activeConversation.attachments = newAttachments;
+
+            const convItem = conversations.find(c => c.id === activeConversation.id);
+            if (convItem) convItem.attachments = newAttachments;
+
+            closeAttachmentsModal();
+            renderAttachmentsBar();
+            renderConversationsList();
+
+            if (window.StudyOSUI) {
+                window.StudyOSUI.toast(`Context updated (${newAttachments.length} item${newAttachments.length !== 1 ? 's' : ''})`, 'success');
+            }
+        } catch (err) {
+            console.error('StudyOS: Failed to apply attachments', err);
+            if (window.StudyOSUI) {
+                window.StudyOSUI.toast(err.message || 'Failed to update attachments', 'error');
+            }
+        }
+    }
+
+    // ----------------------------------------------------
+    // 7. CONTEXT EXTRACTION & ASSEMBLING
+    // ----------------------------------------------------
+    async function assembleContextPayload() {
+        if (!activeConversation || !Array.isArray(activeConversation.attachments) || activeConversation.attachments.length === 0) {
+            return null;
+        }
+
+        const items = [];
+        for (const att of activeConversation.attachments) {
+            try {
+                if (att.type === 'note') {
+                    if (window.NotesService && typeof window.NotesService.getNoteById === 'function') {
+                        const note = await window.NotesService.getNoteById(att.itemId);
+                        if (note && note.folderId === folderId) {
+                            const plainText = stripHTMLToPlaintext(note.content);
+                            items.push({
+                                type: 'note',
+                                id: note.id,
+                                name: note.title || att.name,
+                                content: plainText.slice(0, 10000),
+                                length: plainText.length
+                            });
+                        }
+                    }
+                } else if (att.type === 'resource') {
+                    const ext = (att.name || '').includes('.') ? ('.' + att.name.split('.').pop().toLowerCase()) : '';
+                    if (['.txt', '.md'].includes(ext)) {
+                        const res = await fetch(`/api/resources/${encodeURIComponent(att.itemId)}/preview`, {
+                            headers: { 'Accept': 'text/plain, text/markdown, */*' },
+                            credentials: 'same-origin'
+                        });
+                        if (res.ok) {
+                            const text = await res.text();
+                            items.push({
+                                type: 'resource',
+                                id: att.itemId,
+                                name: att.name,
+                                format: ext,
+                                content: text.slice(0, 10000),
+                                length: text.length
+                            });
+                        }
+                    } else {
+                        // Binary document format (PDF, images, presentations)
+                        items.push({
+                            type: 'resource',
+                            id: att.itemId,
+                            name: att.name,
+                            format: ext,
+                            content: null,
+                            note: 'Binary format: direct text extraction not supported in this version.'
+                        });
+                    }
+                }
+            } catch (itemErr) {
+                console.warn(`StudyOS: Failed to extract context for ${att.type} ${att.itemId}:`, itemErr);
+            }
+        }
+
+        return {
+            folderId,
+            conversationId: activeConversation.id,
+            items
+        };
+    }
+
+    // ----------------------------------------------------
+    // 8. RENDERING MESSAGES STREAM & HEADER
+    // ----------------------------------------------------
+    function renderActiveConversationHeader() {
+        if (!activeChatTitle || !activeConversation) return;
+        activeChatTitle.innerHTML = `
+            <span class="w-1.5 h-1.5 rounded-full bg-primary-container animate-pulse"></span>
+            <span class="truncate max-w-[280px]">${escapeHTML(activeConversation.title || 'New Chat')}</span>
+        `;
+    }
+
     function renderActiveConversation() {
         if (!chatStream || !activeConversation) return;
 
-        // Update header title
-        if (activeChatTitle) {
-            activeChatTitle.innerHTML = `
-                <span class="w-1.5 h-1.5 rounded-full bg-primary-container animate-pulse"></span>
-                <span class="truncate max-w-[280px]">${escapeHTML(activeConversation.title || 'Active Chat')}</span>
-            `;
-        }
-
+        renderActiveConversationHeader();
         chatStream.innerHTML = '';
 
         const messages = activeConversation.messages || [];
@@ -232,15 +792,15 @@ document.addEventListener('DOMContentLoaded', async () => {
                 StudyOS AI Tutor — ${escapeHTML(folderName)}
             </h3>
             <p class="text-xs text-on-surface-variant leading-relaxed mb-6">
-                Ask questions, review key concepts, generate practice quizzes, or summarize your notes for this folder.
+                Ask questions, review key concepts, generate practice quizzes, or attach your notes and resources as context.
             </p>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 w-full text-left">
-                <button type="button" class="empty-prompt-card p-3 rounded-xl bg-surface-container-low/70 hover:bg-surface-container-high border border-outline-variant/30 hover:border-primary/50 text-xs transition-all text-on-surface"
+                <button type="button" class="empty-prompt-card p-3 rounded-xl bg-surface-container-low/70 hover:bg-surface-container-high border border-outline-variant/30 hover:border-primary/50 text-xs transition-all text-on-surface cursor-pointer"
                     data-prompt="Summarize the core takeaways for this folder.">
                     <span class="text-primary font-semibold block mb-0.5">⚡ Summarize Notes</span>
                     <span class="text-[11px] text-on-surface-variant">Get a concise study outline</span>
                 </button>
-                <button type="button" class="empty-prompt-card p-3 rounded-xl bg-surface-container-low/70 hover:bg-surface-container-high border border-outline-variant/30 hover:border-primary/50 text-xs transition-all text-on-surface"
+                <button type="button" class="empty-prompt-card p-3 rounded-xl bg-surface-container-low/70 hover:bg-surface-container-high border border-outline-variant/30 hover:border-primary/50 text-xs transition-all text-on-surface cursor-pointer"
                     data-prompt="Generate a 3-question practice quiz on this folder.">
                     <span class="text-primary font-semibold block mb-0.5">❓ Practice Quiz</span>
                     <span class="text-[11px] text-on-surface-variant">Test your knowledge</span>
@@ -327,67 +887,197 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     // ----------------------------------------------------
-    // 6. MESSAGE SENDING WORKFLOW
+    // 9. MESSAGE SENDING WORKFLOW WITH CONTEXT
     // ----------------------------------------------------
     async function submitMessage(text) {
         if (!text || !text.trim() || isResponding || !activeConversation) return;
 
         const cleanText = text.trim();
+        const targetConvId = activeConversation.id;
+
         isResponding = true;
+        setInputDisabled(true);
 
         if (chatInput) chatInput.value = '';
 
         try {
-            // Remove empty state if present
+            // Remove empty state if currently displayed
             const emptyStateEl = chatStream.querySelector('.empty-prompt-card');
             if (emptyStateEl) chatStream.innerHTML = '';
 
-            // 1. Add User Message
-            const userMsg = await window.ChatService.addMessage(activeConversation.id, 'user', cleanText);
-            appendMessageToStream(userMsg, true);
+            // 1. Save User Message to MongoDB
+            const userMsgResult = await window.ChatService.addMessage(targetConvId, 'user', cleanText);
 
-            // Update conversation title in list if this was the first message
-            renderConversationsList();
+            // Update conversation title and messageCount in local list
+            const convItem = conversations.find(c => c.id === targetConvId);
+            if (convItem) {
+                convItem.title = userMsgResult.conversationTitle;
+                convItem.messageCount = (convItem.messageCount || 0) + 1;
+                convItem.updatedAt = userMsgResult.timestamp;
+            }
 
-            // 2. Show Simulated Typing Indicator
-            showTypingIndicator();
+            // If user is still viewing the same conversation, render user message
+            if (activeConversation && activeConversation.id === targetConvId) {
+                activeConversation.title = userMsgResult.conversationTitle;
+                if (!Array.isArray(activeConversation.messages)) {
+                    activeConversation.messages = [];
+                }
+                if (!activeConversation.messages.some(m => m.id === userMsgResult.id)) {
+                    activeConversation.messages.push(userMsgResult);
+                }
+                appendMessageToStream(userMsgResult, true);
+                renderActiveConversationHeader();
+                renderConversationsList();
+                showTypingIndicator();
+            }
 
-            // 3. Generate Simulated AI Reply
+            // 2. Assemble Context Payload from Selected Materials
+            const contextPayload = await assembleContextPayload();
+
+            // 3. Generate Simulated AI Reply with Attached Context
             const folderName = currentFolder ? currentFolder.name : 'this subject';
-            const replyText = await window.ChatService.generateMockResponse(cleanText, folderName);
+            const replyText = await window.ChatService.generateMockResponse(cleanText, folderName, contextPayload);
 
-            removeTypingIndicator();
+            // Remove typing indicator before rendering response
+            if (activeConversation && activeConversation.id === targetConvId) {
+                removeTypingIndicator();
+            }
 
-            // 4. Save & Render Assistant Message
-            const assistantMsg = await window.ChatService.addMessage(activeConversation.id, 'assistant', replyText, true);
-            appendMessageToStream(assistantMsg, true);
+            // 4. Save Assistant Message to MongoDB
+            let assistantMsgResult = null;
+            try {
+                assistantMsgResult = await window.ChatService.addMessage(targetConvId, 'assistant', replyText, true);
+            } catch (saveErr) {
+                console.error('StudyOS: Failed to save assistant response', saveErr);
+                if (activeConversation && activeConversation.id === targetConvId) {
+                    removeTypingIndicator();
+                    const errBanner = document.createElement('div');
+                    errBanner.className = 'text-center p-3 text-xs text-error bg-error-container/20 rounded-xl border border-error/40 my-2';
+                    errBanner.innerHTML = `
+                        <span>Failed to save simulated AI response to server.</span>
+                        <button type="button" class="btn-retry-ai ml-2 underline hover:text-primary font-semibold">Retry</button>
+                    `;
+                    errBanner.querySelector('.btn-retry-ai').addEventListener('click', async () => {
+                        errBanner.remove();
+                        showTypingIndicator();
+                        try {
+                            const retried = await window.ChatService.addMessage(targetConvId, 'assistant', replyText, true);
+                            removeTypingIndicator();
+                            if (activeConversation && activeConversation.id === targetConvId) {
+                                appendMessageToStream(retried, true);
+                                renderConversationsList();
+                            }
+                        } catch (reErr) {
+                            removeTypingIndicator();
+                            if (window.StudyOSUI) {
+                                window.StudyOSUI.toast('Retry failed: ' + reErr.message, 'error');
+                            }
+                        }
+                    });
+                    chatStream.appendChild(errBanner);
+                }
+                return;
+            }
 
-            renderConversationsList();
+            // Update conversation in sidebar list
+            if (convItem) {
+                convItem.messageCount = (convItem.messageCount || 0) + 1;
+                convItem.updatedAt = assistantMsgResult.timestamp;
+            }
+
+            // Render Assistant Message if still on same conversation
+            if (activeConversation && activeConversation.id === targetConvId) {
+                if (!activeConversation.messages.some(m => m.id === assistantMsgResult.id)) {
+                    activeConversation.messages.push(assistantMsgResult);
+                }
+                appendMessageToStream(assistantMsgResult, true);
+                renderConversationsList();
+            }
         } catch (err) {
-            console.error('StudyOS: Chat message error', err);
+            console.error('StudyOS: Chat message workflow error', err);
             removeTypingIndicator();
-            const errorDiv = document.createElement('div');
-            errorDiv.className = 'text-center p-3 text-xs text-error bg-error-container/20 rounded-xl border border-error/40 my-2';
-            errorDiv.textContent = 'Error processing message: ' + (err.message || 'Please try again.');
-            chatStream.appendChild(errorDiv);
+            if (activeConversation && activeConversation.id === targetConvId) {
+                const errorDiv = document.createElement('div');
+                errorDiv.className = 'text-center p-3 text-xs text-error bg-error-container/20 rounded-xl border border-error/40 my-2';
+                errorDiv.textContent = 'Error processing message: ' + (err.message || 'Please try again.');
+                chatStream.appendChild(errorDiv);
+            }
+            if (window.StudyOSUI) {
+                window.StudyOSUI.toast(err.message || 'Failed to send message', 'error');
+            }
         } finally {
             isResponding = false;
+            setInputDisabled(false);
+            if (chatInput) chatInput.focus();
         }
     }
 
     // ----------------------------------------------------
-    // 7. CONVERSATION ACTIONS (CREATE / DELETE)
+    // 10. CONVERSATION ACTIONS (CREATE, RENAME, DELETE)
     // ----------------------------------------------------
     async function handleNewChat() {
-        if (!folderId || !window.ChatService) return;
+        if (!folderId || !window.ChatService || isResponding) return;
         try {
-            const folderName = currentFolder ? currentFolder.name : 'Study';
-            const newConv = await window.ChatService.createConversation(folderId, `${folderName} Chat`);
-            activeConversation = newConv;
-            await loadConversations();
+            const newConv = await window.ChatService.createConversation(folderId);
+            conversations.unshift(newConv);
+            renderConversationsList();
+            await selectConversation(newConv.id);
             if (chatInput) chatInput.focus();
         } catch (err) {
             console.error('StudyOS: Failed to create conversation', err);
+            if (window.StudyOSUI) {
+                window.StudyOSUI.toast(err.message || 'Failed to create conversation', 'error');
+            }
+        }
+    }
+
+    async function promptRenameConversation(convId) {
+        if (!convId || !window.ChatService) return;
+        const conv = conversations.find(c => c.id === convId) || (activeConversation && activeConversation.id === convId ? activeConversation : null);
+        if (!conv) return;
+
+        if (!window.StudyOSUI || typeof window.StudyOSUI.prompt !== 'function') {
+            console.error('StudyOSUI.prompt not available');
+            return;
+        }
+
+        const newTitle = await window.StudyOSUI.prompt({
+            title: 'Rename Conversation',
+            message: 'Enter a new title for this conversation:',
+            label: 'Conversation Title',
+            defaultValue: conv.title || '',
+            placeholder: 'e.g., Biology Review Session',
+            confirmText: 'Rename',
+            cancelText: 'Cancel',
+            icon: 'edit',
+            validate: (val) => {
+                const trimmed = val ? val.trim() : '';
+                if (!trimmed) return 'Title cannot be empty.';
+                if (trimmed.length > 120) return 'Title cannot exceed 120 characters.';
+                return null;
+            }
+        });
+
+        if (!newTitle || newTitle.trim() === conv.title) return;
+
+        try {
+            const updated = await window.ChatService.renameConversation(convId, newTitle.trim());
+            conv.title = updated.title;
+            conv.titleManuallySet = true;
+            if (activeConversation && activeConversation.id === convId) {
+                activeConversation.title = updated.title;
+                activeConversation.titleManuallySet = true;
+                renderActiveConversationHeader();
+            }
+            renderConversationsList();
+            if (window.StudyOSUI) {
+                window.StudyOSUI.toast('Conversation renamed successfully', 'success');
+            }
+        } catch (err) {
+            console.error('StudyOS: Failed to rename conversation', err);
+            if (window.StudyOSUI) {
+                window.StudyOSUI.toast(err.message || 'Failed to rename conversation', 'error');
+            }
         }
     }
 
@@ -403,17 +1093,42 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     async function confirmDeleteConversation() {
         if (!conversationPendingDeleteId || !window.ChatService) return;
+        const idToDelete = conversationPendingDeleteId;
+
         try {
-            await window.ChatService.deleteConversation(conversationPendingDeleteId);
+            await window.ChatService.deleteConversation(idToDelete);
             closeDeleteModal();
-            await loadConversations();
+
+            // Remove from local conversations list
+            conversations = conversations.filter(c => c.id !== idToDelete);
+
+            // If deleted conversation was active
+            if (activeConversation && activeConversation.id === idToDelete) {
+                if (conversations.length > 0) {
+                    await selectConversation(conversations[0].id);
+                } else {
+                    // Create fresh default chat if no conversations remain
+                    const freshConv = await window.ChatService.createConversation(folderId);
+                    conversations = [freshConv];
+                    await selectConversation(freshConv.id);
+                }
+            } else {
+                renderConversationsList();
+            }
+
+            if (window.StudyOSUI) {
+                window.StudyOSUI.toast('Conversation deleted', 'info');
+            }
         } catch (err) {
             console.error('StudyOS: Failed to delete conversation', err);
+            if (window.StudyOSUI) {
+                window.StudyOSUI.toast(err.message || 'Failed to delete conversation', 'error');
+            }
         }
     }
 
     // ----------------------------------------------------
-    // 8. EVENT LISTENERS
+    // 11. EVENT LISTENERS
     // ----------------------------------------------------
     if (chatForm) {
         chatForm.addEventListener('submit', (e) => {
@@ -428,11 +1143,46 @@ document.addEventListener('DOMContentLoaded', async () => {
         newChatBtn.addEventListener('click', handleNewChat);
     }
 
+    if (renameChatBtn) {
+        renameChatBtn.addEventListener('click', () => {
+            if (activeConversation) {
+                promptRenameConversation(activeConversation.id);
+            }
+        });
+    }
+
+    if (activeChatTitle) {
+        activeChatTitle.classList.add('cursor-pointer', 'hover:opacity-80', 'transition-opacity');
+        activeChatTitle.title = 'Click to rename conversation';
+        activeChatTitle.addEventListener('click', () => {
+            if (activeConversation) {
+                promptRenameConversation(activeConversation.id);
+            }
+        });
+    }
+
     if (deleteChatBtn) {
         deleteChatBtn.addEventListener('click', () => {
             if (activeConversation) {
                 promptDeleteConversation(activeConversation.id);
             }
+        });
+    }
+
+    // Context Attachments button
+    if (openAttachmentsBtn) {
+        openAttachmentsBtn.addEventListener('click', openAttachmentsModal);
+    }
+
+    // Context Attachments modal controls
+    if (attachmentsModalClose) attachmentsModalClose.addEventListener('click', closeAttachmentsModal);
+    if (attachmentsModalCancel) attachmentsModalCancel.addEventListener('click', closeAttachmentsModal);
+    if (attachmentsModalConfirm) attachmentsModalConfirm.addEventListener('click', handleConfirmAttachmentsModal);
+    if (tabNotesBtn) tabNotesBtn.addEventListener('click', () => switchModalTab('notes'));
+    if (tabResourcesBtn) tabResourcesBtn.addEventListener('click', () => switchModalTab('resources'));
+    if (attachmentsModal) {
+        attachmentsModal.addEventListener('click', (e) => {
+            if (e.target === attachmentsModal) closeAttachmentsModal();
         });
     }
 

@@ -106,10 +106,30 @@ document.addEventListener("DOMContentLoaded", async () => {
     // ----------------------------------------------------
     let currentNote = null;
     let navigationFolderId = null; // Explicit originating folder context (null = Library / Smart Notes)
+    let navigationFolder = null; // Cached folder metadata ({ id, name })
     let autoSaveTimeout = null;
     let isSaving = false;
+    let pendingSave = false; // Edits occurred while a save request was in flight
+    let activeSavePromise = null; // Shared promise for in-flight save operations
     let hasUnsavedChanges = false;
     let savedSelectionRange = null; // Stores cursor position across modal/toolbar clicks
+
+    /**
+     * Synchronize the browser URL address bar with the current note ID
+     * so that refreshing the browser retains the exact active note.
+     */
+    function updateUrlNoteId(noteId) {
+        if (!noteId || typeof window === "undefined" || !window.history || !window.history.replaceState) return;
+        try {
+            const url = new URL(window.location.href);
+            if (url.searchParams.get("id") !== noteId) {
+                url.searchParams.set("id", noteId);
+                window.history.replaceState({ noteId }, "", url.toString());
+            }
+        } catch (e) {
+            console.warn("StudyOS: Could not update URL note parameter:", e);
+        }
+    }
 
     // ----------------------------------------------------
     // 4. INITIALIZATION & URL PARAMETER HANDLING
@@ -119,10 +139,43 @@ document.addEventListener("DOMContentLoaded", async () => {
         const requestedNoteId = urlParams.get("id");
         const requestedFolderId = urlParams.get("folderId");
 
-        // Validate requestedFolderId against existing user folders
-        const userFolders = await window.NotesService.getFolders();
-        const matchedFolder = requestedFolderId ? userFolders.find(f => f.id === requestedFolderId) : null;
-        navigationFolderId = matchedFolder ? matchedFolder.id : null;
+        let requestedFolderError = null;
+        let userFolders = [];
+
+        // Validate requestedFolderId against authenticated user's MongoDB folders
+        if (requestedFolderId) {
+            try {
+                userFolders = await window.NotesService.getFolders();
+                const matchedFolder = userFolders.find(f => f.id === requestedFolderId);
+                if (matchedFolder) {
+                    navigationFolderId = matchedFolder.id;
+                    navigationFolder = matchedFolder;
+                } else {
+                    // Folder requested but not found in user's folders (deleted or unauthorized)
+                    requestedFolderError = "notFound";
+                    navigationFolderId = null;
+                    navigationFolder = null;
+                }
+            } catch (err) {
+                console.error("StudyOS: Error verifying folder with backend:", err);
+                requestedFolderError = "networkError";
+                // Do NOT silently treat a failed network request as an unfiled note.
+                // Preserve requestedFolderId so back navigation and folder context remain intact.
+                navigationFolderId = requestedFolderId;
+                navigationFolder = {
+                    id: requestedFolderId,
+                    name: "Folder"
+                };
+            }
+        } else {
+            navigationFolderId = null;
+            navigationFolder = null;
+            try {
+                userFolders = await window.NotesService.getFolders();
+            } catch (err) {
+                console.warn("StudyOS: Non-blocking error preloading folders:", err);
+            }
+        }
 
         const allNotes = await window.NotesService.getAllNotes();
 
@@ -165,6 +218,23 @@ document.addEventListener("DOMContentLoaded", async () => {
         setupKeyboardShortcuts();
         setupModalEvents();
         setupAIAssistant();
+
+        // Give clear UI feedback if folder verification encountered issues
+        if (requestedFolderError === "notFound") {
+            const notFoundMsg = "The requested folder could not be found or has been deleted.";
+            if (window.StudyOSUI) {
+                window.StudyOSUI.toast(notFoundMsg, "warning", 5000);
+            } else {
+                showToast(notFoundMsg, 5000);
+            }
+        } else if (requestedFolderError === "networkError") {
+            const netMsg = "Unable to connect to folder server. Offline mode: changes are saved locally.";
+            if (window.StudyOSUI) {
+                window.StudyOSUI.toast(netMsg, "warning", 5000);
+            } else {
+                showToast(netMsg, 5000);
+            }
+        }
     }
 
     // ----------------------------------------------------
@@ -174,6 +244,9 @@ document.addEventListener("DOMContentLoaded", async () => {
         if (!note) return;
         currentNote = note;
         hasUnsavedChanges = false;
+
+        // Synchronize browser URL parameter with the active note
+        updateUrlNoteId(note.id);
 
         // Set inputs without triggering input events
         noteTitleInput.value = note.title || "";
@@ -195,8 +268,15 @@ document.addEventListener("DOMContentLoaded", async () => {
 
         // Originating folder navigation context takes precedence
         if (navigationFolderId) {
-            const folders = await window.NotesService.getFolders();
-            const folder = folders.find(f => f.id === navigationFolderId);
+            let folder = navigationFolder;
+            if (!folder || folder.id !== navigationFolderId) {
+                try {
+                    const folders = await window.NotesService.getFolders();
+                    folder = folders.find(f => f.id === navigationFolderId);
+                    if (folder) navigationFolder = folder;
+                } catch (_) {}
+            }
+
             if (folder) {
                 // When opened inside a folder context, breadcrumb returns to folder-notes.html
                 breadcrumbFolderEl.innerHTML = `
@@ -260,7 +340,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
 
     // ----------------------------------------------------
-    // 6. AUTO-SAVE & MANUAL SAVE (Race-Condition Protected)
+    // 6. AUTO-SAVE & MANUAL SAVE (Race-Condition & Queue Protected)
     // ----------------------------------------------------
     function triggerAutoSave() {
         hasUnsavedChanges = true;
@@ -268,6 +348,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
         if (autoSaveTimeout) {
             clearTimeout(autoSaveTimeout);
+            autoSaveTimeout = null;
         }
 
         autoSaveTimeout = setTimeout(() => {
@@ -275,36 +356,98 @@ document.addEventListener("DOMContentLoaded", async () => {
         }, 800);
     }
 
+    /**
+     * Flush any pending debounced autosave immediately.
+     * Used on blur, visibilitychange, beforeunload, and note switching.
+     */
+    function flushPendingSave() {
+        if (autoSaveTimeout) {
+            clearTimeout(autoSaveTimeout);
+            autoSaveTimeout = null;
+        }
+        if (hasUnsavedChanges || pendingSave) {
+            saveCurrentNote();
+        }
+    }
+
+    /**
+     * Persist current note title and content to MongoDB.
+     * Fully protected against:
+     * - In-flight collision: If user types while a PATCH is in flight, queued via pendingSave
+     * - Stale closures: Does not overwrite active DOM content with server response
+     * - Concurrency: Callers can await the active save promise
+     */
     async function saveCurrentNote() {
-        if (!currentNote || isSaving) return;
-        isSaving = true;
-        setSaveStatus("Saving");
+        if (!currentNote) return null;
+
+        // If a save is already in flight, queue a follow-up save and return the active promise
+        if (isSaving) {
+            pendingSave = true;
+            return activeSavePromise;
+        }
+
+        // Clear debounce timer since we are executing save now
+        if (autoSaveTimeout) {
+            clearTimeout(autoSaveTimeout);
+            autoSaveTimeout = null;
+        }
 
         const targetId = currentNote.id;
         const updatedTitle = noteTitleInput.value.trim() || "Untitled Note";
         const updatedContent = editorBody.innerHTML;
 
-        try {
-            const updated = await window.NotesService.updateNote(targetId, {
-                title: updatedTitle,
-                content: updatedContent
-            });
-
-            // Prevent race condition: only apply if user hasn't switched to a different note while saving
-            if (updated && currentNote && currentNote.id === targetId) {
-                currentNote = updated;
-                hasUnsavedChanges = false;
-                setSaveStatus("Saved");
-                updateLastEditedLabel(currentNote.updatedAt);
-                breadcrumbNoteEl.textContent = currentNote.title;
-                await renderNotesDrawerList();
-            }
-        } catch (e) {
-            console.error("StudyOS: Error saving note", e);
-            setSaveStatus("Unsaved");
-        } finally {
-            isSaving = false;
+        // Fast-path: if marked saved and nothing has changed, skip redundant network call
+        if (!hasUnsavedChanges && !pendingSave && updatedTitle === currentNote.title && updatedContent === currentNote.content) {
+            setSaveStatus("Saved");
+            return currentNote;
         }
+
+        isSaving = true;
+        setSaveStatus("Saving");
+
+        activeSavePromise = (async () => {
+            try {
+                const updated = await window.NotesService.updateNote(targetId, {
+                    title: updatedTitle,
+                    content: updatedContent
+                });
+
+                // Prevent race condition: only apply if user hasn't switched to a different note while saving
+                if (updated && currentNote && currentNote.id === targetId) {
+                    currentNote.title = updated.title;
+                    currentNote.content = updated.content;
+                    currentNote.updatedAt = updated.updatedAt;
+                    currentNote.folderId = updated.folderId;
+
+                    updateLastEditedLabel(currentNote.updatedAt);
+                    breadcrumbNoteEl.textContent = currentNote.title;
+
+                    // Only mark Saved if no new keystrokes queued up while in flight
+                    if (!pendingSave) {
+                        hasUnsavedChanges = false;
+                        setSaveStatus("Saved");
+                    }
+
+                    await renderNotesDrawerList();
+                    return updated;
+                }
+                return updated;
+            } catch (e) {
+                console.error("StudyOS: Error saving note", e);
+                setSaveStatus("Unsaved");
+                throw e;
+            } finally {
+                isSaving = false;
+                activeSavePromise = null;
+                // If user edited while this request was in flight, immediately run queued save
+                if (pendingSave) {
+                    pendingSave = false;
+                    await saveCurrentNote();
+                }
+            }
+        })();
+
+        return activeSavePromise;
     }
 
     // ----------------------------------------------------
@@ -422,6 +565,54 @@ document.addEventListener("DOMContentLoaded", async () => {
             triggerAutoSave();
         });
 
+        // Flush pending changes on blur so clicking outside or switching apps saves immediately
+        noteTitleInput.addEventListener("blur", flushPendingSave);
+        editorBody.addEventListener("blur", flushPendingSave);
+
+        // Flush changes when switching browser tabs or minimizing
+        document.addEventListener("visibilitychange", () => {
+            if (document.visibilityState === "hidden") {
+                flushPendingSave();
+            }
+        });
+
+        // Flush changes on window unload or page refresh
+        window.addEventListener("beforeunload", () => {
+            flushPendingSave();
+        });
+        window.addEventListener("pagehide", () => {
+            flushPendingSave();
+        });
+
+        // Intercept back / close links to ensure unsaved edits are saved before navigating
+        const closeEditorBtn = document.querySelector('a[title*="Back to"]');
+        if (closeEditorBtn) {
+            closeEditorBtn.addEventListener("click", async (e) => {
+                if (hasUnsavedChanges || isSaving || autoSaveTimeout || pendingSave) {
+                    e.preventDefault();
+                    const dest = closeEditorBtn.href;
+                    try {
+                        await saveCurrentNote();
+                    } catch (_) {}
+                    window.location.href = dest;
+                }
+            });
+        }
+
+        if (breadcrumbFolderEl) {
+            breadcrumbFolderEl.addEventListener("click", async (e) => {
+                const anchor = e.target.closest("a");
+                if (anchor && (hasUnsavedChanges || isSaving || autoSaveTimeout || pendingSave)) {
+                    e.preventDefault();
+                    const dest = anchor.href;
+                    try {
+                        await saveCurrentNote();
+                    } catch (_) {}
+                    window.location.href = dest;
+                }
+            });
+        }
+
         // Track cursor/selection changes
         editorBody.addEventListener("keyup", saveSelection);
         editorBody.addEventListener("mouseup", saveSelection);
@@ -429,8 +620,13 @@ document.addEventListener("DOMContentLoaded", async () => {
 
         // Save button
         if (saveBtn) {
-            saveBtn.addEventListener("click", () => {
-                saveCurrentNote();
+            saveBtn.addEventListener("click", async () => {
+                try {
+                    await saveCurrentNote();
+                    showToast("Note saved");
+                } catch (e) {
+                    showToast("Failed to save note. Check connection.");
+                }
             });
         }
 
@@ -463,13 +659,21 @@ document.addEventListener("DOMContentLoaded", async () => {
     // Helper to read and insert images as Base64 data URLs
     function handleLocalImageFile(file) {
         if (!file.type.startsWith("image/")) {
-            alert("Please choose a valid image file.");
+            if (window.StudyOSUI) {
+                window.StudyOSUI.toast("Please choose a valid image file.", "warning");
+            } else {
+                showToast("Please choose a valid image file.");
+            }
             return;
         }
 
         // Max 2.5MB check for performance
         if (file.size > 2.5 * 1024 * 1024) {
-            alert("Image is larger than 2.5MB. Please choose a smaller image to preserve local storage limits.");
+            if (window.StudyOSUI) {
+                window.StudyOSUI.toast("Image is larger than 2.5MB. Please choose a smaller image.", "warning");
+            } else {
+                showToast("Image is larger than 2.5MB. Please choose a smaller image.");
+            }
             return;
         }
 
@@ -591,10 +795,21 @@ document.addEventListener("DOMContentLoaded", async () => {
             `;
 
             item.addEventListener("click", async () => {
-                if (hasUnsavedChanges) {
+                // If user clicks the currently active note, keep it active without reloading
+                if (currentNote && currentNote.id === note.id) {
+                    if (window.innerWidth < 1024) {
+                        closeNotesDrawer();
+                    }
+                    return;
+                }
+
+                if (hasUnsavedChanges || isSaving || autoSaveTimeout || pendingSave) {
                     await saveCurrentNote();
                 }
-                await loadNoteIntoEditor(note);
+
+                // Fetch fresh note from service before loading into editor
+                const freshNote = await window.NotesService.getNoteById(note.id);
+                await loadNoteIntoEditor(freshNote || note);
                 if (window.innerWidth < 1024) {
                     closeNotesDrawer();
                 }
@@ -619,7 +834,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
 
     async function handleCreateNewNote() {
-        if (hasUnsavedChanges) {
+        if (hasUnsavedChanges || isSaving || autoSaveTimeout || pendingSave) {
             await saveCurrentNote();
         }
 
@@ -679,6 +894,9 @@ document.addEventListener("DOMContentLoaded", async () => {
             actionDuplicateBtn.addEventListener("click", async () => {
                 overflowMenuDropdown.classList.add("hidden");
                 if (!currentNote) return;
+                if (hasUnsavedChanges || isSaving || autoSaveTimeout || pendingSave) {
+                    await saveCurrentNote();
+                }
                 const duplicate = await window.NotesService.duplicateNote(currentNote.id);
                 if (duplicate) {
                     await loadNoteIntoEditor(duplicate);
@@ -692,23 +910,35 @@ document.addEventListener("DOMContentLoaded", async () => {
         if (actionMoveBtn) {
             actionMoveBtn.addEventListener("click", async () => {
                 overflowMenuDropdown.classList.add("hidden");
+                if (hasUnsavedChanges || isSaving || autoSaveTimeout || pendingSave) {
+                    await saveCurrentNote();
+                }
                 await openMoveModal();
             });
         }
 
         async function openMoveModal() {
             if (!moveFolderSelect) return;
-            const folders = await window.NotesService.getFolders();
-            moveFolderSelect.innerHTML = `<option value="">-- No Folder (Unfiled Library) --</option>`;
-
-            folders.forEach(f => {
-                const isSelected = currentNote && currentNote.folderId === f.id;
-                moveFolderSelect.innerHTML += `
-                    <option value="${f.id}" ${isSelected ? "selected" : ""}>📁 ${escapeHTML(f.name)}</option>
-                `;
-            });
-
+            moveFolderSelect.innerHTML = `<option value="">Loading folders from server...</option>`;
             moveModal.classList.remove("hidden");
+
+            try {
+                const folders = await window.NotesService.getFolders();
+                moveFolderSelect.innerHTML = `<option value="">-- No Folder (Unfiled Library) --</option>`;
+
+                folders.forEach(f => {
+                    const isSelected = currentNote && currentNote.folderId === f.id;
+                    moveFolderSelect.innerHTML += `
+                        <option value="${f.id}" ${isSelected ? "selected" : ""}>📁 ${escapeHTML(f.name)}</option>
+                    `;
+                });
+            } catch (err) {
+                console.error("StudyOS: Error loading folders for move modal:", err);
+                moveFolderSelect.innerHTML = `<option value="">-- Error loading folders --</option>`;
+                if (window.StudyOSUI) {
+                    window.StudyOSUI.toast("Failed to load folders from server.", "error");
+                }
+            }
         }
 
         if (moveModalClose) {
@@ -732,12 +962,32 @@ document.addEventListener("DOMContentLoaded", async () => {
 
         if (createFolderInlineBtn) {
             createFolderInlineBtn.addEventListener("click", async () => {
-                const name = prompt("Enter new folder name:")?.trim();
-                if (name) {
-                    const newFolder = await window.NotesService.createFolder(name);
-                    if (newFolder) {
-                        await openMoveModal(); // Refresh dropdown
-                        moveFolderSelect.value = newFolder.id;
+                let name = null;
+                if (window.StudyOSUI) {
+                    name = await window.StudyOSUI.prompt({
+                        title: "Create Folder",
+                        label: "Folder Name",
+                        placeholder: "e.g. Physics Notes, Exam Prep...",
+                        icon: "create_new_folder",
+                        confirmText: "Create Folder"
+                    });
+                }
+
+                if (name && name.trim()) {
+                    try {
+                        const newFolder = await window.NotesService.createFolder(name.trim());
+                        if (newFolder) {
+                            await openMoveModal(); // Refresh dropdown with updated MongoDB folders
+                            moveFolderSelect.value = newFolder.id;
+                            if (window.StudyOSUI) {
+                                window.StudyOSUI.toast(`Folder "${newFolder.name}" created!`, "success");
+                            }
+                        }
+                    } catch (err) {
+                        console.error("StudyOS: Error creating folder inline:", err);
+                        if (window.StudyOSUI) {
+                            window.StudyOSUI.toast(`Could not create folder: ${err.message}`, "error");
+                        }
                     }
                 }
             });
@@ -745,9 +995,12 @@ document.addEventListener("DOMContentLoaded", async () => {
 
         // Convert Note to Folder
         if (actionConvertBtn) {
-            actionConvertBtn.addEventListener("click", () => {
+            actionConvertBtn.addEventListener("click", async () => {
                 overflowMenuDropdown.classList.add("hidden");
                 if (!currentNote) return;
+                if (hasUnsavedChanges || isSaving || autoSaveTimeout || pendingSave) {
+                    await saveCurrentNote();
+                }
                 convertFolderNameInput.value = currentNote.title || "New Folder";
                 convertModal.classList.remove("hidden");
             });
@@ -769,13 +1022,23 @@ document.addEventListener("DOMContentLoaded", async () => {
                     const folderName = convertFolderNameInput.value.trim() || currentNote.title || "Untitled Folder";
                     const result = await window.NotesService.convertNoteToFolder(currentNote.id, folderName);
                     
+                    // Switch editor folder context to the newly created MongoDB folder
+                    navigationFolderId = result.folder.id;
+                    navigationFolder = result.folder;
+
                     convertModal.classList.add("hidden");
                     await loadNoteIntoEditor(result.note);
                     await renderNotesDrawerList();
 
-                    showToast(`Converted! Note is now inside folder "${escapeHTML(folderName)}". <a href="folder-notes.html?id=${result.folder.id}" class="underline font-semibold ml-2">Open Folder Notes →</a>`, 5000);
+                    const successHtml = `Converted! Note is now inside folder "${escapeHTML(result.folder.name)}". <a href="folder-notes.html?id=${encodeURIComponent(result.folder.id)}" class="underline font-semibold ml-2">Open Folder Notes →</a>`;
+                    showToast(successHtml, 5000);
                 } catch (err) {
-                    alert("Error converting note: " + err.message);
+                    console.error("StudyOS: Error converting note:", err);
+                    if (window.StudyOSUI) {
+                        StudyOSUI.toast("Error converting note: " + err.message, "error");
+                    } else {
+                        showToast("Error converting note: " + err.message, 4000);
+                    }
                 } finally {
                     convertModalConfirm.disabled = false;
                     convertModalConfirm.textContent = "Convert to Folder";
@@ -938,7 +1201,11 @@ document.addEventListener("DOMContentLoaded", async () => {
         }
 
         if (!textToProcess) {
-            alert("Please write or select some text first.");
+            if (window.StudyOSUI) {
+                StudyOSUI.toast("Please write or select some text first.", "warning");
+            } else {
+                showToast("Please write or select some text first.");
+            }
             return;
         }
 

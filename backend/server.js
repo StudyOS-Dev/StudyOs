@@ -9,13 +9,26 @@ const rateLimit = require("express-rate-limit");
 const helmet = require("helmet");
 
 const authRoutes = require("./routes/auth");
+const folderRoutes = require("./routes/folders");
+const resourceRoutes = require("./routes/resources");
+const chatRoutes = require("./routes/chat");
+const noteRoutes = require("./routes/notes");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 const PROJECT_ROOT = path.resolve(__dirname, "..");
 
+const isTestMode = process.env.NODE_ENV === "test";
+const effectiveMongoUri = isTestMode ? process.env.MONGODB_TEST_URI : process.env.MONGODB_URI;
+
+// In test mode, strictly require MONGODB_TEST_URI to prevent mutating dev/production database
+if (isTestMode && !process.env.MONGODB_TEST_URI) {
+  console.error("❌ Fatal Error: In test mode (NODE_ENV=test), MONGODB_TEST_URI must be configured to an isolated test database.");
+  process.exit(1);
+}
+
 // Ensure critical environment variables exist
-if (!process.env.MONGODB_URI || !process.env.SESSION_SECRET) {
+if (!effectiveMongoUri || !process.env.SESSION_SECRET) {
   console.error("❌ Fatal Error: Missing MONGODB_URI or SESSION_SECRET in backend/.env");
   process.exit(1);
 }
@@ -33,9 +46,9 @@ app.use(
   })
 );
 
-// Body parser
-app.use(express.json({ limit: "50kb" }));
-app.use(express.urlencoded({ extended: true, limit: "50kb" }));
+// Body parser (supports rich notes, pasted images, and migration payloads)
+app.use(express.json({ limit: "50mb" }));
+app.use(express.urlencoded({ extended: true, limit: "50mb" }));
 
 // Server-side session configuration backed by MongoDB Atlas
 app.use(
@@ -45,7 +58,7 @@ app.use(
     resave: false,
     saveUninitialized: false,
     store: MongoStore.create({
-      mongoUrl: process.env.MONGODB_URI,
+      mongoUrl: effectiveMongoUri,
       collectionName: "sessions",
       ttl: 24 * 60 * 60, // 1 day session TTL
       mongoOptions: {
@@ -104,6 +117,18 @@ const authLimiter = rateLimit({
 
 // Mount authentication API
 app.use("/api/auth", authLimiter, authRoutes);
+
+// Mount folders API
+app.use("/api/folders", folderRoutes);
+
+// Mount resources API
+app.use("/api", resourceRoutes);
+
+// Mount chat API
+app.use("/api", chatRoutes);
+
+// Mount notes API
+app.use("/api/notes", noteRoutes);
 
 // Health check endpoint
 app.get("/api/health", (req, res) => {
@@ -242,7 +267,7 @@ app.use((err, req, res, next) => {
 async function startServer() {
   try {
     console.log("Connecting to MongoDB Atlas...");
-    await mongoose.connect(process.env.MONGODB_URI, {
+    await mongoose.connect(effectiveMongoUri, {
       serverSelectionTimeoutMS: 5000
     });
     console.log("✅ MongoDB Atlas connected successfully.");
@@ -270,4 +295,8 @@ async function startServer() {
   }
 }
 
-startServer();
+if (process.env.NODE_ENV !== "test") {
+  startServer();
+}
+
+module.exports = { app, startServer };

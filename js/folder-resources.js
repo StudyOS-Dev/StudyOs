@@ -151,9 +151,9 @@ document.addEventListener('DOMContentLoaded', async () => {
             return;
         }
 
-        if (!window.ResourcesService || !window.ResourcesService.isIndexedDBAvailable()) {
+        if (!window.ResourcesService) {
             resourcesLoading.classList.add('hidden');
-            showErrorBanner('IndexedDB is not supported or is disabled in your browser. Resources cannot be loaded or saved.');
+            showErrorBanner('Resources service is not available. Please refresh the page.');
             return;
         }
 
@@ -191,6 +191,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             const category = window.ResourcesService.getFileCategory(res.type, res.name);
             if (selectedFilter === 'pdf') return category === 'pdf';
             if (selectedFilter === 'image') return category === 'image';
+            if (selectedFilter === 'presentation') return category === 'presentation';
             if (selectedFilter === 'text') return category === 'text' || category === 'markdown';
             return true;
         });
@@ -254,13 +255,17 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         // Generate top preview element
         let previewHtml = '';
-        if (category === 'image' && resource.blob) {
+        if (category === 'image') {
             try {
-                const objectUrl = URL.createObjectURL(resource.blob);
-                thumbnailUrls.push(objectUrl);
+                const imgSrc = resource.blob
+                    ? URL.createObjectURL(resource.blob)
+                    : (resource.previewUrl || (window.ResourcesService.getPreviewUrl ? window.ResourcesService.getPreviewUrl(resource.id) : `/api/resources/${resource.id}/preview`));
+                if (resource.blob) {
+                    thumbnailUrls.push(imgSrc);
+                }
                 previewHtml = `
                     <div class="h-32 w-full bg-surface-container-lowest/80 relative overflow-hidden flex items-center justify-center">
-                        <img src="${objectUrl}" alt="${escapeHTML(resource.name)}" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" loading="lazy">
+                        <img src="${imgSrc}" alt="${escapeHTML(resource.name)}" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" loading="lazy">
                         <div class="absolute top-2 right-2 px-1.5 py-0.5 rounded bg-black/60 backdrop-blur-sm text-[10px] font-mono text-white/90 uppercase">
                             IMG
                         </div>
@@ -271,6 +276,10 @@ document.addEventListener('DOMContentLoaded', async () => {
             }
         } else if (category === 'pdf') {
             previewHtml = renderIconHeader('picture_as_pdf', 'PDF', 'bg-error-container/20 text-error');
+        } else if (category === 'presentation') {
+            const ext = (resource.name || '').split('.').pop().toUpperCase();
+            const badgeLabel = ['PPT', 'PPTX', 'PPSX'].includes(ext) ? ext : 'SLIDES';
+            previewHtml = renderIconHeader('slideshow', badgeLabel, 'bg-amber-500/20 text-amber-400');
         } else if (category === 'markdown') {
             previewHtml = renderIconHeader('article', 'MD', 'bg-tertiary-fixed/20 text-tertiary');
         } else {
@@ -457,6 +466,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             previewFileIcon.textContent = 'picture_as_pdf';
         } else if (category === 'image') {
             previewFileIcon.textContent = 'image';
+        } else if (category === 'presentation') {
+            previewFileIcon.textContent = 'slideshow';
         } else if (category === 'markdown') {
             previewFileIcon.textContent = 'article';
         } else {
@@ -471,29 +482,49 @@ document.addEventListener('DOMContentLoaded', async () => {
         previewViewport.innerHTML = '';
 
         // Generate content based on file category
-        if (category === 'image' && resource.blob) {
-            previewObjectUrl = URL.createObjectURL(resource.blob);
+        if (category === 'image') {
+            const imgSrc = resource.blob
+                ? URL.createObjectURL(resource.blob)
+                : (resource.previewUrl || (window.ResourcesService.getPreviewUrl ? window.ResourcesService.getPreviewUrl(resource.id) : `/api/resources/${resource.id}/preview`));
+            if (resource.blob) {
+                previewObjectUrl = imgSrc;
+            }
             previewViewport.innerHTML = `
                 <div class="max-h-[70vh] flex items-center justify-center p-2">
-                    <img src="${previewObjectUrl}" alt="${escapeHTML(resource.name)}" class="max-h-[68vh] max-w-full rounded-xl object-contain shadow-xl">
+                    <img src="${imgSrc}" alt="${escapeHTML(resource.name)}" class="max-h-[68vh] max-w-full rounded-xl object-contain shadow-xl">
                 </div>
             `;
-        } else if (category === 'pdf' && resource.blob) {
-            previewObjectUrl = URL.createObjectURL(resource.blob);
+        } else if (category === 'pdf') {
+            const pdfSrc = resource.blob
+                ? URL.createObjectURL(resource.blob)
+                : (resource.previewUrl || (window.ResourcesService.getPreviewUrl ? window.ResourcesService.getPreviewUrl(resource.id) : `/api/resources/${resource.id}/preview`));
+            if (resource.blob) {
+                previewObjectUrl = pdfSrc;
+            }
             previewViewport.innerHTML = `
                 <div class="w-full h-[65vh] flex flex-col">
-                    <iframe src="${previewObjectUrl}#toolbar=1" class="w-full flex-1 rounded-xl border border-outline-variant/30 bg-white"></iframe>
+                    <iframe src="${pdfSrc}#toolbar=1" class="w-full flex-1 rounded-xl border border-outline-variant/30 bg-white"></iframe>
                     <div class="mt-2 text-center">
-                        <a href="${previewObjectUrl}" target="_blank" rel="noopener noreferrer" class="text-xs text-primary hover:underline inline-flex items-center gap-1 font-label-md">
+                        <a href="${pdfSrc}" target="_blank" rel="noopener noreferrer" class="text-xs text-primary hover:underline inline-flex items-center gap-1 font-label-md">
                             <span class="material-symbols-outlined text-[14px]">open_in_new</span>
                             <span>Open PDF in separate tab</span>
                         </a>
                     </div>
                 </div>
             `;
-        } else if ((category === 'text' || category === 'markdown') && resource.blob) {
+        } else if (category === 'text' || category === 'markdown') {
             try {
-                const textContent = await resource.blob.text();
+                let textContent = '';
+                if (resource.blob) {
+                    textContent = await resource.blob.text();
+                } else {
+                    const previewUrl = resource.previewUrl || (window.ResourcesService.getPreviewUrl ? window.ResourcesService.getPreviewUrl(resource.id) : `/api/resources/${resource.id}/preview`);
+                    const res = await fetch(previewUrl, { credentials: 'same-origin' });
+                    if (!res.ok) {
+                        throw new Error('Failed to load text preview');
+                    }
+                    textContent = await res.text();
+                }
                 previewViewport.innerHTML = `
                     <div class="w-full h-[60vh] flex flex-col">
                         <pre class="flex-1 w-full p-4 rounded-xl bg-surface-container-lowest/90 border border-outline-variant/20 overflow-auto font-mono text-xs text-on-surface leading-relaxed whitespace-pre-wrap select-text">${escapeHTML(textContent)}</pre>
@@ -505,6 +536,31 @@ document.addEventListener('DOMContentLoaded', async () => {
                         <p class="text-xs">Unable to parse text file preview.</p>
                     </div>
                 `;
+            }
+        } else if (category === 'presentation') {
+            const ext = (resource.name || '').split('.').pop().toUpperCase();
+            previewViewport.innerHTML = `
+                <div class="text-center p-8 text-on-surface-variant flex flex-col items-center justify-center my-auto min-h-[40vh]">
+                    <div class="w-16 h-16 rounded-2xl bg-amber-500/20 text-amber-400 flex items-center justify-center mb-4 shadow-lg border border-amber-500/30">
+                        <span class="material-symbols-outlined text-[36px]">slideshow</span>
+                    </div>
+                    <h4 class="font-headline-md text-base font-semibold text-on-surface mb-1.5 break-all max-w-md">
+                        ${escapeHTML(resource.name)}
+                    </h4>
+                    <p class="text-xs text-on-surface-variant max-w-sm mb-4 leading-relaxed">
+                        In-browser presentation preview is not currently supported for ${escapeHTML(ext)} files. Download this presentation to view or edit it in Microsoft PowerPoint, Apple Keynote, or Google Slides.
+                    </p>
+                    <button id="preview-presentation-download-btn" type="button" class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-primary text-on-primary text-xs font-semibold shadow-lg hover:shadow-primary/30 hover:bg-primary/90 transition-all cursor-pointer">
+                        <span class="material-symbols-outlined text-[16px]">download</span>
+                        <span>Download Presentation</span>
+                    </button>
+                </div>
+            `;
+            const presDownloadBtn = document.getElementById('preview-presentation-download-btn');
+            if (presDownloadBtn) {
+                presDownloadBtn.addEventListener('click', () => {
+                    window.ResourcesService.downloadResource(resource);
+                });
             }
         } else {
             previewViewport.innerHTML = `

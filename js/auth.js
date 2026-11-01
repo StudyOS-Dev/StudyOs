@@ -38,6 +38,7 @@ async function verifyAuthSession() {
         const data = await res.json();
         if (data.authenticated && data.user) {
           localStorage.setItem("currentUser", JSON.stringify(data.user));
+          cleanupLegacyBrowserStorage(data.user);
           window.dispatchEvent(
             new CustomEvent("studyos:authenticated", { detail: data.user })
           );
@@ -115,7 +116,12 @@ async function handleLogout(e) {
         if (data && data.message) errMsg = data.message;
       } catch (_) {}
       console.error("StudyOS Auth: Logout rejected by origin validation (403):", errMsg);
-      alert("Logout failed: " + errMsg + " Please verify you are using an authorized address (e.g., http://localhost:3000).");
+      const originErr = "Logout failed: " + errMsg + " Please verify you are using an authorized address (e.g., http://localhost:3000).";
+      if (window.StudyOSUI) {
+        window.StudyOSUI.toast(originErr, "error", 5000);
+      } else {
+        console.error(originErr);
+      }
       if (targetBtn) targetBtn.style.pointerEvents = "";
       isLoggingOut = false;
     } else if (res.status >= 500) {
@@ -131,9 +137,16 @@ async function handleLogout(e) {
       // Clear client-side storage and provide a clear recovery path to avoid trapping user.
       localStorage.removeItem("currentUser");
       sessionStorage.clear();
-      const proceed = confirm(
-        "Notice: " + errMsg + "\n\nYour local session has been cleared. Would you like to proceed to the login page?"
-      );
+      let proceed = true;
+      if (window.StudyOSUI) {
+        proceed = await window.StudyOSUI.confirm({
+          title: "Session Notice",
+          message: errMsg + " Your local session has been cleared. Would you like to proceed to the login page?",
+          confirmText: "Go to Login",
+          cancelText: "Stay Here",
+          icon: "logout"
+        });
+      }
       if (proceed) {
         window.location.replace("login.html");
       } else {
@@ -148,13 +161,22 @@ async function handleLogout(e) {
         if (data && data.message) errMsg = data.message;
       } catch (_) {}
       console.error("StudyOS Auth: Unexpected response during logout (" + res.status + "):", errMsg);
-      alert("Logout failed: " + errMsg);
+      if (window.StudyOSUI) {
+        window.StudyOSUI.toast("Logout failed: " + errMsg, "error");
+      } else {
+        console.error("Logout failed: " + errMsg);
+      }
       if (targetBtn) targetBtn.style.pointerEvents = "";
       isLoggingOut = false;
     }
   } catch (err) {
     console.error("StudyOS Auth: Network error during logout:", err);
-    alert("Could not connect to the authentication server to log out. Please check your network connection.");
+    const netErr = "Could not connect to the authentication server to log out. Please check your network connection.";
+    if (window.StudyOSUI) {
+      window.StudyOSUI.toast(netErr, "error");
+    } else {
+      console.error(netErr);
+    }
     if (targetBtn) targetBtn.style.pointerEvents = "";
     isLoggingOut = false;
   }
@@ -186,10 +208,65 @@ function setupLogoutListeners() {
   });
 }
 
+/**
+ * Safely cleans up obsolete browser storage from earlier StudyOS phases:
+ * - Legacy client chat history (studyos_chats_<email>) now persisted in MongoDB.
+ * - Legacy client folders (localStorage.folders) now persisted in MongoDB.
+ * - Legacy client resources IndexedDB ('studyos_resources_db') now persisted in MongoDB & filesystem.
+ *
+ * Explicitly preserves:
+ * - 'currentUser' (active session metadata)
+ * - 'studyos_notes_<email>' (local notes cache / offline notes)
+ * - 'studyos_notes_backup_<email>' (safety backup of pre-migration notes)
+ * - 'studyos_notes_migrated_<email>' (migration status flag)
+ * - Session cookies ('studyos.sid')
+ */
+function cleanupLegacyBrowserStorage(user) {
+  try {
+    if (typeof localStorage !== "undefined") {
+      // 1. Remove legacy chat history key
+      if (user && user.email) {
+        const legacyChatKey = "studyos_chats_" + user.email;
+        if (localStorage.getItem(legacyChatKey) !== null) {
+          localStorage.removeItem(legacyChatKey);
+        }
+      }
+
+      // Also clean any un-namespaced legacy chat keys if present
+      if (localStorage.getItem("studyos_chats") !== null) {
+        localStorage.removeItem("studyos_chats");
+      }
+
+      // 2. Remove legacy client-side folders array
+      if (localStorage.getItem("folders") !== null) {
+        localStorage.removeItem("folders");
+      }
+    }
+
+    // 3. Delete obsolete IndexedDB resource database ('studyos_resources_db')
+    if (typeof window !== "undefined" && window.indexedDB && typeof window.indexedDB.deleteDatabase === "function") {
+      try {
+        const req = window.indexedDB.deleteDatabase("studyos_resources_db");
+        req.onerror = function() {
+          // Non-critical; silently ignored
+        };
+        req.onsuccess = function() {
+          // Successfully purged legacy resources database
+        };
+      } catch (idbErr) {
+        // Silently ignore if blocked or unavailable in private browsing
+      }
+    }
+  } catch (err) {
+    console.warn("StudyOS Auth: Non-critical notice during legacy storage cleanup:", err.message);
+  }
+}
+
 // Expose public auth utilities on window for use by application scripts
 window.StudyOSAuth = {
   verifyAuthSession,
   handleLogout,
+  cleanupLegacyBrowserStorage,
   getCurrentUser: () => {
     try {
       return JSON.parse(localStorage.getItem("currentUser"));

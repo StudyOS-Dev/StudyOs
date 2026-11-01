@@ -4,3 +4,6 @@ node_modules/
 !.env.example
 *.log
 
+
+# User Uploads
+uploads/

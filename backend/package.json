@@ -5,9 +5,15 @@
   "main": "index.js",
   "scripts": {
     "test": "node test-full-auth.js",
+    "test:folders": "node test-folders.js",
+    "test:resources": "node test-resources.js",
+    "test:chat": "node test-chat.js",
+    "test:notes": "node test-notes.js",
+    "test:phase5": "node test-phase5.js",
     "dev": "node --watch server.js",
     "start": "node server.js",
-    "check-db": "node check-db.js"
+    "check-db": "node check-db.js",
+    "cleanup:orphans": "node scripts/cleanup-orphans.js"
   },
   "keywords": [],
   "author": "",
@@ -21,6 +27,7 @@
     "express-rate-limit": "^8.7.1",
     "express-session": "^1.19.0",
     "helmet": "^8.3.0",
-    "mongoose": "^9.11.4"
+    "mongoose": "^9.11.4",
+    "multer": "^2.5.0"
   }
 }

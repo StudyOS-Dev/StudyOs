@@ -1,0 +1,63 @@
+const mongoose = require("mongoose");
+const crypto = require("crypto");
+
+const noteSchema = new mongoose.Schema(
+  {
+    _id: {
+      type: String,
+      default: () => "note_" + crypto.randomUUID()
+    },
+    title: {
+      type: String,
+      required: [true, "Note title is required."],
+      trim: true,
+      maxlength: [200, "Note title cannot exceed 200 characters."],
+      default: "Untitled Note"
+    },
+    content: {
+      type: String,
+      default: "<p></p>"
+    },
+    folder: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Folder",
+      default: null,
+      index: true
+    },
+    owner: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      required: [true, "Owner reference is required."],
+      index: true
+    }
+  },
+  {
+    timestamps: true
+  }
+);
+
+// Compound index for fast queries of a user's notes filtered by folder, ordered by most recently updated
+noteSchema.index({ owner: 1, folder: 1, updatedAt: -1 });
+
+// Compound index for fast queries of all notes owned by a user, ordered by most recently updated
+noteSchema.index({ owner: 1, updatedAt: -1 });
+
+// Clean serialization: format _id as id string, folder as folderId, omit __v, owner, and internal folder
+noteSchema.set("toJSON", {
+  transform: (doc, ret) => {
+    ret.id = ret._id ? ret._id.toString() : undefined;
+    if (ret.folder) {
+      ret.folderId = ret.folder._id ? ret.folder._id.toString() : ret.folder.toString();
+    } else {
+      ret.folderId = null;
+    }
+    delete ret._id;
+    delete ret.__v;
+    delete ret.owner;
+    delete ret.folder;
+    return ret;
+  }
+});
+
+module.exports = mongoose.model("Note", noteSchema);
+

@@ -19,17 +19,24 @@ document.addEventListener("DOMContentLoaded", () => {
         updateUserInfo(currentUser);
     });
 
-    function getFolders() {
-        const user = currentUser || JSON.parse(localStorage.getItem("currentUser"));
-        if (!user || !user.email) return [];
-        const allFolders = JSON.parse(localStorage.getItem('folders')) || {};
-        return allFolders[user.email] || [];
-    }
-
-    function renderLatestFolders() {
-        const folders = getFolders();
+    async function renderLatestFolders() {
         const grid = document.getElementById('latest-folders-grid');
         if (!grid) return;
+
+        let folders = [];
+        try {
+            const res = await fetch('/api/folders', {
+                headers: { 'Accept': 'application/json' },
+                credentials: 'same-origin'
+            });
+            if (res.ok) {
+                const data = await res.json();
+                folders = data.folders || [];
+            }
+        } catch (e) {
+            console.error('StudyOS Dashboard: Error fetching folders', e);
+        }
+
         grid.innerHTML = '';
 
         if (folders.length === 0) {
@@ -37,9 +44,9 @@ document.addEventListener("DOMContentLoaded", () => {
             return;
         }
 
-        // show most recently modified first, max 4
+        // show most recently modified or created first, max 4
         const latest = [...folders]
-            .sort((a, b) => new Date(b.lastModified) - new Date(a.lastModified))
+            .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt))
             .slice(0, 4);
 
         latest.forEach((folder, i) => {
@@ -71,7 +78,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 </div>
             `;
             card.addEventListener('click', () => {
-                window.location.href = 'folder.html?id=' + folder.id;
+                window.location.href = 'folder.html?id=' + encodeURIComponent(folder.id);
             });
             grid.appendChild(card);
         });
