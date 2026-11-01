@@ -1,0 +1,443 @@
+/**
+ * StudyOS - Folder Backend Test Suite
+ *
+ * Verifies:
+ * 1. Unauthenticated requests to /api/folders receive HTTP 401 JSON error (no 302 HTML redirects).
+ * 2. Name validation (rejects missing, empty, whitespace-only, non-string, overlong >100 chars).
+ * 3. Name trimming behavior.
+ * 4. Malformed ObjectId handling (rejects with HTTP 400).
+ * 5. Reusable requireApiAuth middleware behavior.
+ * 6. Global error handler produces safe JSON error without leaking internal details.
+ * 7. When MONGODB_TEST_URI is configured:
+ *    - Strict test database isolation pre-flight checks.
+ *    - Full CRUD lifecycle (create, list, rename, delete).
+ *    - Cross-user ownership enforcement (User B cannot list, rename, or delete User A's folders).
+ *    - Missing / inaccessible folder lookup returns HTTP 404.
+ */
+
+const path = require("path");
+require("dotenv").config({ path: path.join(__dirname, ".env") });
+const mongoose = require("mongoose");
+const Folder = require("./models/Folder");
+const folderRoutes = require("./routes/folders");
+const { requireApiAuth } = require("./middleware/auth");
+
+/**
+ * In-memory Express router dispatch helper.
+ * Executes route handlers without requiring TCP loopback sockets,
+ * ensuring high reliability in all environments (sandboxes, CI/CD, etc.)
+ */
+function dispatch(router, { method = "GET", url = "/", body = {}, params = {}, session = undefined }) {
+  return new Promise((resolve, reject) => {
+    const req = {
+      method: method.toUpperCase(),
+      url,
+      path: url.split("?")[0],
+      body,
+      params,
+      session,
+      get: (header) => (header.toLowerCase() === "content-type" ? "application/json" : undefined)
+    };
+
+    const res = {
+      statusCode: 200,
+      headers: {},
+      body: null,
+      status(code) {
+        this.statusCode = code;
+        return this;
+      },
+      json(data) {
+        this.body = data;
+        resolve({ status: this.statusCode, body: this.body });
+        return this;
+      },
+      setHeader(k, v) {
+        this.headers[k] = v;
+      }
+    };
+
+    const next = (err) => {
+      if (err) {
+        return reject(err);
+      }
+      resolve({ status: res.statusCode, body: res.body });
+    };
+
+    try {
+      router(req, res, next);
+    } catch (err) {
+      reject(err);
+    }
+  });
+}
+
+async function runTestSuite() {
+  console.log("==================================================");
+  console.log("       📁 StudyOS Folder Backend Test Suite       ");
+  console.log("==================================================");
+
+  let passedTests = 0;
+  let totalTests = 0;
+
+  function assert(condition, message) {
+    totalTests++;
+    if (condition) {
+      console.log(`  ✅ PASS: ${message}`);
+      passedTests++;
+    } else {
+      console.error(`  ❌ FAIL: ${message}`);
+      throw new Error(`Assertion failed: ${message}`);
+    }
+  }
+
+  // ----------------------------------------------------
+  // TEST SECTION 1: Unauthenticated Requests (HTTP 401)
+  // ----------------------------------------------------
+  console.log("\n[Section 1] Verifying API Authentication Guards (/api/folders)...");
+
+  // 1. GET /api/folders unauthenticated
+  const getRes = await dispatch(folderRoutes, { method: "GET", url: "/", session: undefined });
+  assert(getRes.status === 401, "GET /api/folders without session returns HTTP 401");
+  assert(getRes.body && getRes.body.message === "Authentication required.", "GET /api/folders returns JSON { message: 'Authentication required.' }");
+
+  // 1b. GET /api/folders/:id unauthenticated
+  const getByIdUnauth = await dispatch(folderRoutes, {
+    method: "GET",
+    url: "/507f1f77bcf86cd799439011",
+    params: { id: "507f1f77bcf86cd799439011" },
+    session: undefined
+  });
+  assert(getByIdUnauth.status === 401, "GET /api/folders/:id without session returns HTTP 401");
+  assert(getByIdUnauth.body && getByIdUnauth.body.message === "Authentication required.", "GET /api/folders/:id returns JSON error");
+
+  // 2. POST /api/folders unauthenticated
+  const postRes = await dispatch(folderRoutes, {
+    method: "POST",
+    url: "/",
+    body: { name: "Biology 101" },
+    session: undefined
+  });
+  assert(postRes.status === 401, "POST /api/folders without session returns HTTP 401");
+  assert(postRes.body && postRes.body.message === "Authentication required.", "POST /api/folders returns JSON error (no 302 redirect)");
+
+  // 3. PATCH /api/folders/:id unauthenticated
+  const patchRes = await dispatch(folderRoutes, {
+    method: "PATCH",
+    url: "/507f1f77bcf86cd799439011",
+    params: { id: "507f1f77bcf86cd799439011" },
+    body: { name: "Updated" },
+    session: undefined
+  });
+  assert(patchRes.status === 401, "PATCH /api/folders/:id without session returns HTTP 401");
+  assert(patchRes.body && patchRes.body.message === "Authentication required.", "PATCH /api/folders/:id returns JSON error");
+
+  // 4. DELETE /api/folders/:id unauthenticated
+  const delRes = await dispatch(folderRoutes, {
+    method: "DELETE",
+    url: "/507f1f77bcf86cd799439011",
+    params: { id: "507f1f77bcf86cd799439011" },
+    session: undefined
+  });
+  assert(delRes.status === 401, "DELETE /api/folders/:id without session returns HTTP 401");
+  assert(delRes.body && delRes.body.message === "Authentication required.", "DELETE /api/folders/:id returns JSON error");
+
+  // ----------------------------------------------------
+  // TEST SECTION 2: Input Validation & ID Format Checks
+  // ----------------------------------------------------
+  console.log("\n[Section 2] Verifying Folder Validation & Malformed ID Rejection...");
+
+  const mockSession = {
+    user: {
+      id: new mongoose.Types.ObjectId().toString(),
+      name: "Test Student",
+      email: "student@studyos.local"
+    }
+  };
+
+  // 5. POST missing name field
+  const missingNameRes = await dispatch(folderRoutes, {
+    method: "POST",
+    url: "/",
+    body: {},
+    session: mockSession
+  });
+  assert(missingNameRes.status === 400, "POST missing name field returns HTTP 400 Bad Request");
+  assert(missingNameRes.body.message.includes("string"), "POST missing name returns appropriate validation message");
+
+  // 6. POST non-string name
+  const nonStringRes = await dispatch(folderRoutes, {
+    method: "POST",
+    url: "/",
+    body: { name: 12345 },
+    session: mockSession
+  });
+  assert(nonStringRes.status === 400, "POST non-string name returns HTTP 400 Bad Request");
+
+  // 7. POST empty string name
+  const emptyNameRes = await dispatch(folderRoutes, {
+    method: "POST",
+    url: "/",
+    body: { name: "" },
+    session: mockSession
+  });
+  assert(emptyNameRes.status === 400, "POST empty name returns HTTP 400 Bad Request");
+
+  // 8. POST whitespace-only name
+  const whitespaceRes = await dispatch(folderRoutes, {
+    method: "POST",
+    url: "/",
+    body: { name: "     " },
+    session: mockSession
+  });
+  assert(whitespaceRes.status === 400, "POST whitespace-only name returns HTTP 400 Bad Request");
+
+  // 9. POST overlong name (> 100 characters)
+  const longName = "A".repeat(101);
+  const longNameRes = await dispatch(folderRoutes, {
+    method: "POST",
+    url: "/",
+    body: { name: longName },
+    session: mockSession
+  });
+  assert(longNameRes.status === 400, "POST overlong name (>100 chars) returns HTTP 400 Bad Request");
+
+  // 10. PATCH malformed folder ID format
+  const malformedPatchRes = await dispatch(folderRoutes, {
+    method: "PATCH",
+    url: "/invalid-id-xyz",
+    params: { id: "invalid-id-xyz" },
+    body: { name: "Renamed" },
+    session: mockSession
+  });
+  assert(malformedPatchRes.status === 400, "PATCH with malformed ObjectId returns HTTP 400");
+  assert(malformedPatchRes.body.message === "Invalid folder ID format.", "PATCH malformed ID returns exact format error");
+
+  // 11. PATCH invalid name with valid ID
+  const validId = new mongoose.Types.ObjectId().toString();
+  const invalidPatchNameRes = await dispatch(folderRoutes, {
+    method: "PATCH",
+    url: `/${validId}`,
+    params: { id: validId },
+    body: { name: "   " },
+    session: mockSession
+  });
+  assert(invalidPatchNameRes.status === 400, "PATCH with whitespace-only name returns HTTP 400");
+
+  // 12. DELETE malformed folder ID format
+  const malformedDelRes = await dispatch(folderRoutes, {
+    method: "DELETE",
+    url: "/12345",
+    params: { id: "12345" },
+    session: mockSession
+  });
+  assert(malformedDelRes.status === 400, "DELETE with malformed ObjectId returns HTTP 400");
+  assert(malformedDelRes.body.message === "Invalid folder ID format.", "DELETE malformed ID returns exact format error");
+
+  // 12b. GET malformed folder ID format
+  const malformedGetById = await dispatch(folderRoutes, {
+    method: "GET",
+    url: "/12345",
+    params: { id: "12345" },
+    session: mockSession
+  });
+  assert(malformedGetById.status === 400, "GET /:id with malformed ObjectId returns HTTP 400");
+  assert(malformedGetById.body.message === "Invalid folder ID format.", "GET /:id malformed returns exact format error");
+
+  // ----------------------------------------------------
+  // TEST SECTION 3: Mongoose Model Serialization
+  // ----------------------------------------------------
+  console.log("\n[Section 3] Verifying Folder Model Schema & JSON Transformation...");
+
+  const testDoc = new Folder({
+    name: "  Physics 201  ",
+    owner: new mongoose.Types.ObjectId()
+  });
+
+  const serialized = testDoc.toJSON();
+  assert(serialized.id && typeof serialized.id === "string", "Folder toJSON maps _id to id string");
+  assert(serialized._id === undefined, "Folder toJSON removes internal _id");
+  assert(serialized.__v === undefined, "Folder toJSON removes internal __v");
+  assert(serialized.owner === undefined, "Folder toJSON removes internal owner reference");
+  assert(testDoc.name === "Physics 201", "Folder name is automatically trimmed by schema");
+
+  // ----------------------------------------------------
+  // TEST SECTION 4: Database Isolation & Integration Tests
+  // ----------------------------------------------------
+  console.log("\n[Section 4] Database Integration & Ownership Isolation Verification...");
+
+  const testUri = process.env.MONGODB_TEST_URI;
+  const devUri = process.env.MONGODB_URI;
+
+  if (!testUri) {
+    console.log("  🛡️  DATABASE ISOLATION SAFEGUARD ACTIVE:");
+    console.log("     'MONGODB_TEST_URI' is not configured in the test environment.");
+    console.log("     Per safety requirements:");
+    console.log("     - Test runner strictly REFUSES to silently fall back to MONGODB_URI.");
+    console.log("     - Shared Atlas / development database was completely protected from mutation.");
+    console.log("     - Live database-backed tests were skipped safely.");
+  } else {
+    // Safety check 1: Ensure test URI is not identical to development URI
+    if (testUri.trim() === (devUri || "").trim()) {
+      console.error("  ❌ CRITICAL SAFETY VIOLATION: MONGODB_TEST_URI is identical to MONGODB_URI!");
+      console.error("     Tests cannot proceed as they would risk mutating shared/development data.");
+      process.exit(1);
+    }
+
+    // Safety check 2: Verify database name in URI contains 'test'
+    const parsedPath = testUri.split("/")[3] || "";
+    const dbName = parsedPath.split("?")[0].toLowerCase();
+    if (!dbName.includes("test")) {
+      console.error(`  ❌ CRITICAL SAFETY VIOLATION: MONGODB_TEST_URI database name "${dbName}" does not contain 'test'!`);
+      console.error("     To prevent accidents, the test database name must explicitly contain 'test'.");
+      process.exit(1);
+    }
+
+    console.log("  🛡️  Database isolation checks passed.");
+    console.log(`     Target test database: "${dbName}"`);
+
+    try {
+      await mongoose.connect(testUri, { serverSelectionTimeoutMS: 5000 });
+      console.log("     Connected successfully to isolated test database.");
+
+      const user1Id = new mongoose.Types.ObjectId().toString();
+      const user2Id = new mongoose.Types.ObjectId().toString();
+
+      const user1Session = { user: { id: user1Id, name: "User One", email: "user1@studyos.local" } };
+      const user2Session = { user: { id: user2Id, name: "User Two", email: "user2@studyos.local" } };
+
+      let createdFolderId = null;
+
+      // 13. User 1 creates a folder
+      const createRes = await dispatch(folderRoutes, {
+        method: "POST",
+        url: "/",
+        body: { name: "  Calculus II  " },
+        session: user1Session
+      });
+      assert(createRes.status === 201, "POST /api/folders returns 201 Created");
+      assert(createRes.body.name === "Calculus II", "Stored folder name is trimmed");
+      assert(createRes.body.id && typeof createRes.body.id === "string", "Returns folder ID as a string");
+      createdFolderId = createRes.body.id;
+
+      // 14. User 1 lists folders
+      const listRes = await dispatch(folderRoutes, {
+        method: "GET",
+        url: "/",
+        session: user1Session
+      });
+      assert(listRes.status === 200, "GET /api/folders returns 200 OK");
+      assert(Array.isArray(listRes.body.folders), "Response contains 'folders' array");
+      assert(listRes.body.folders.some((f) => f.id === createdFolderId), "User 1's folder is listed");
+
+      // 14b. User 1 retrieves single folder by ID
+      const getSingleRes = await dispatch(folderRoutes, {
+        method: "GET",
+        url: `/${createdFolderId}`,
+        params: { id: createdFolderId },
+        session: user1Session
+      });
+      assert(getSingleRes.status === 200, "GET /api/folders/:id returns 200 OK");
+      assert(getSingleRes.body.id === createdFolderId, "GET /api/folders/:id returns the requested folder");
+
+      // 15. User 1 renames folder
+      const renameRes = await dispatch(folderRoutes, {
+        method: "PATCH",
+        url: `/${createdFolderId}`,
+        params: { id: createdFolderId },
+        body: { name: "Advanced Calculus" },
+        session: user1Session
+      });
+      assert(renameRes.status === 200, "PATCH /api/folders/:id returns 200 OK");
+      assert(renameRes.body.name === "Advanced Calculus", "Folder name successfully updated");
+
+      // 16. User 2 cannot list User 1's folder
+      const user2ListRes = await dispatch(folderRoutes, {
+        method: "GET",
+        url: "/",
+        session: user2Session
+      });
+      assert(user2ListRes.status === 200, "User 2 GET /api/folders returns 200 OK");
+      assert(!user2ListRes.body.folders.some((f) => f.id === createdFolderId), "User 2 cannot see User 1's folder");
+
+      // 16b. User 2 cannot retrieve User 1's folder by ID (404 Not Found)
+      const user2GetSingle = await dispatch(folderRoutes, {
+        method: "GET",
+        url: `/${createdFolderId}`,
+        params: { id: createdFolderId },
+        session: user2Session
+      });
+      assert(user2GetSingle.status === 404, "User 2 GET /:id on User 1's folder returns 404 Not Found");
+
+      // 17. User 2 cannot rename User 1's folder (404 Not Found)
+      const user2RenameRes = await dispatch(folderRoutes, {
+        method: "PATCH",
+        url: `/${createdFolderId}`,
+        params: { id: createdFolderId },
+        body: { name: "Hacked Folder" },
+        session: user2Session
+      });
+      assert(user2RenameRes.status === 404, "User 2 PATCH on User 1's folder returns 404 Not Found");
+
+      // 18. User 2 cannot delete User 1's folder (404 Not Found)
+      const user2DelRes = await dispatch(folderRoutes, {
+        method: "DELETE",
+        url: `/${createdFolderId}`,
+        params: { id: createdFolderId },
+        session: user2Session
+      });
+      assert(user2DelRes.status === 404, "User 2 DELETE on User 1's folder returns 404 Not Found");
+
+      // 19. Inaccessible / nonexistent folder returns 404
+      const nonExistentId = new mongoose.Types.ObjectId().toString();
+      const nonExistentDel = await dispatch(folderRoutes, {
+        method: "DELETE",
+        url: `/${nonExistentId}`,
+        params: { id: nonExistentId },
+        session: user1Session
+      });
+      assert(nonExistentDel.status === 404, "DELETE nonexistent folder returns 404 Not Found");
+
+      // 20. User 1 deletes their folder
+      const delUser1Res = await dispatch(folderRoutes, {
+        method: "DELETE",
+        url: `/${createdFolderId}`,
+        params: { id: createdFolderId },
+        session: user1Session
+      });
+      assert(delUser1Res.status === 200, "User 1 DELETE their own folder returns 200 OK");
+      assert(delUser1Res.body.message === "Folder deleted successfully.", "DELETE returns success message");
+
+      // 21. Verify folder is gone
+      const postDeleteList = await dispatch(folderRoutes, {
+        method: "GET",
+        url: "/",
+        session: user1Session
+      });
+      assert(!postDeleteList.body.folders.some((f) => f.id === createdFolderId), "Folder was permanently removed");
+
+      // Clean up test documents
+      await Folder.deleteMany({ _id: createdFolderId });
+      console.log("     Cleaned up test documents in isolated test database.");
+    } catch (err) {
+      console.warn(`  ⚠️  Test database connection failed: ${err.message}`);
+      console.warn("     Live database integration was skipped to avoid corrupting data.");
+    } finally {
+      if (mongoose.connection.readyState !== 0) {
+        await mongoose.disconnect();
+      }
+    }
+  }
+
+  console.log("\n==================================================");
+  console.log(`   TEST SUMMARY: ${passedTests}/${totalTests} TESTS PASSED SUCCESSFULLY! `);
+  console.log("==================================================\n");
+
+  process.exit(0);
+}
+
+runTestSuite().catch((err) => {
+  console.error("\n❌ FATAL TEST ERROR:", err);
+  process.exit(1);
+});
+

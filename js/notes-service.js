@@ -119,7 +119,12 @@
         } catch (e) {
             if (e.name === 'QuotaExceededError') {
                 console.error('LocalStorage quota exceeded! In production, notes are stored in MongoDB/S3.');
-                alert('Warning: LocalStorage quota reached. In the full-stack version, data is saved directly to your MongoDB database.');
+                if (typeof window !== 'undefined' && window.StudyOSUI) {
+                    window.StudyOSUI.toast('Warning: LocalStorage quota reached. In the full-stack version, data is saved directly to your MongoDB database.', 'warning', 6000);
+                } else if (typeof window !== 'undefined' && window.alert) {
+                    // Fallback only if no UI system loaded
+                    console.warn('LocalStorage quota reached.');
+                }
             } else {
                 console.error('Failed to save notes:', e);
             }

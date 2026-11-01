@@ -45,7 +45,7 @@
         return 'chat';
     }
 
-    function initFolderNav() {
+    async function initFolderNav() {
         const headerEl = document.getElementById('folder-workspace-header');
         if (!headerEl) return;
 
@@ -65,11 +65,21 @@
         let currentFolder = null;
         if (folderId) {
             try {
-                const allFolders = JSON.parse(localStorage.getItem('folders')) || {};
-                const userFolders = allFolders[currentUser.email] || [];
-                currentFolder = userFolders.find(f => f.id === folderId);
+                const res = await fetch(`/api/folders/${encodeURIComponent(folderId)}`, {
+                    headers: { 'Accept': 'application/json' },
+                    credentials: 'same-origin'
+                });
+                if (res.ok) {
+                    const data = await res.json();
+                    currentFolder = data.folder || data;
+                    window.currentWorkspaceFolder = currentFolder;
+                    window.dispatchEvent(new CustomEvent('studyos:folder-loaded', { detail: currentFolder }));
+                } else {
+                    currentFolder = null;
+                }
             } catch (e) {
-                console.error('StudyOS: Error loading folder', e);
+                console.error('StudyOS: Error loading folder from backend', e);
+                currentFolder = null;
             }
         }
 

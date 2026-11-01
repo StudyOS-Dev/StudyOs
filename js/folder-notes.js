@@ -271,17 +271,24 @@ document.addEventListener('DOMContentLoaded', async () => {
             openNoteInEditor(newNote.id);
         } catch (err) {
             console.error('StudyOS: Error creating note', err);
-            alert('Failed to create note. Please try again.');
+            if (window.StudyOSUI) {
+                window.StudyOSUI.toast('Failed to create note. Please try again.', 'error');
+            }
         }
     }
 
     async function handleDuplicateNote(noteId) {
         try {
             await window.NotesService.duplicateNote(noteId);
+            if (window.StudyOSUI) {
+                window.StudyOSUI.toast('Note duplicated successfully.', 'success');
+            }
             await loadFolderNotes();
         } catch (err) {
             console.error('StudyOS: Error duplicating note', err);
-            alert('Failed to duplicate note.');
+            if (window.StudyOSUI) {
+                window.StudyOSUI.toast('Failed to duplicate note.', 'error');
+            }
         }
     }
 
@@ -304,7 +311,9 @@ document.addEventListener('DOMContentLoaded', async () => {
             await loadFolderNotes();
         } catch (err) {
             console.error('StudyOS: Error deleting note', err);
-            alert('Failed to delete note.');
+            if (window.StudyOSUI) {
+                window.StudyOSUI.toast('Failed to delete note.', 'error');
+            }
         }
     }
 

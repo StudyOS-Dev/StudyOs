@@ -115,7 +115,12 @@ async function handleLogout(e) {
         if (data && data.message) errMsg = data.message;
       } catch (_) {}
       console.error("StudyOS Auth: Logout rejected by origin validation (403):", errMsg);
-      alert("Logout failed: " + errMsg + " Please verify you are using an authorized address (e.g., http://localhost:3000).");
+      const originErr = "Logout failed: " + errMsg + " Please verify you are using an authorized address (e.g., http://localhost:3000).";
+      if (window.StudyOSUI) {
+        window.StudyOSUI.toast(originErr, "error", 5000);
+      } else {
+        console.error(originErr);
+      }
       if (targetBtn) targetBtn.style.pointerEvents = "";
       isLoggingOut = false;
     } else if (res.status >= 500) {
@@ -131,9 +136,16 @@ async function handleLogout(e) {
       // Clear client-side storage and provide a clear recovery path to avoid trapping user.
       localStorage.removeItem("currentUser");
       sessionStorage.clear();
-      const proceed = confirm(
-        "Notice: " + errMsg + "\n\nYour local session has been cleared. Would you like to proceed to the login page?"
-      );
+      let proceed = true;
+      if (window.StudyOSUI) {
+        proceed = await window.StudyOSUI.confirm({
+          title: "Session Notice",
+          message: errMsg + " Your local session has been cleared. Would you like to proceed to the login page?",
+          confirmText: "Go to Login",
+          cancelText: "Stay Here",
+          icon: "logout"
+        });
+      }
       if (proceed) {
         window.location.replace("login.html");
       } else {
@@ -148,13 +160,22 @@ async function handleLogout(e) {
         if (data && data.message) errMsg = data.message;
       } catch (_) {}
       console.error("StudyOS Auth: Unexpected response during logout (" + res.status + "):", errMsg);
-      alert("Logout failed: " + errMsg);
+      if (window.StudyOSUI) {
+        window.StudyOSUI.toast("Logout failed: " + errMsg, "error");
+      } else {
+        console.error("Logout failed: " + errMsg);
+      }
       if (targetBtn) targetBtn.style.pointerEvents = "";
       isLoggingOut = false;
     }
   } catch (err) {
     console.error("StudyOS Auth: Network error during logout:", err);
-    alert("Could not connect to the authentication server to log out. Please check your network connection.");
+    const netErr = "Could not connect to the authentication server to log out. Please check your network connection.";
+    if (window.StudyOSUI) {
+      window.StudyOSUI.toast(netErr, "error");
+    } else {
+      console.error(netErr);
+    }
     if (targetBtn) targetBtn.style.pointerEvents = "";
     isLoggingOut = false;
   }

@@ -91,11 +91,17 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         // Load folder metadata for context
         try {
-            const currentUser = JSON.parse(localStorage.getItem('currentUser'));
-            if (currentUser) {
-                const allFolders = JSON.parse(localStorage.getItem('folders')) || {};
-                const userFolders = allFolders[currentUser.email] || [];
-                currentFolder = userFolders.find(f => f.id === folderId) || null;
+            if (window.currentWorkspaceFolder) {
+                currentFolder = window.currentWorkspaceFolder;
+            } else {
+                const res = await fetch(`/api/folders/${encodeURIComponent(folderId)}`, {
+                    headers: { 'Accept': 'application/json' },
+                    credentials: 'same-origin'
+                });
+                if (res.ok) {
+                    const data = await res.json();
+                    currentFolder = data.folder || data;
+                }
             }
         } catch (e) {
             console.error('StudyOS: Error reading folder metadata', e);

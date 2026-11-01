@@ -463,13 +463,21 @@ document.addEventListener("DOMContentLoaded", async () => {
     // Helper to read and insert images as Base64 data URLs
     function handleLocalImageFile(file) {
         if (!file.type.startsWith("image/")) {
-            alert("Please choose a valid image file.");
+            if (window.StudyOSUI) {
+                window.StudyOSUI.toast("Please choose a valid image file.", "warning");
+            } else {
+                showToast("Please choose a valid image file.");
+            }
             return;
         }
 
         // Max 2.5MB check for performance
         if (file.size > 2.5 * 1024 * 1024) {
-            alert("Image is larger than 2.5MB. Please choose a smaller image to preserve local storage limits.");
+            if (window.StudyOSUI) {
+                window.StudyOSUI.toast("Image is larger than 2.5MB. Please choose a smaller image.", "warning");
+            } else {
+                showToast("Image is larger than 2.5MB. Please choose a smaller image.");
+            }
             return;
         }
 
@@ -732,12 +740,25 @@ document.addEventListener("DOMContentLoaded", async () => {
 
         if (createFolderInlineBtn) {
             createFolderInlineBtn.addEventListener("click", async () => {
-                const name = prompt("Enter new folder name:")?.trim();
+                let name = null;
+                if (window.StudyOSUI) {
+                    name = await window.StudyOSUI.prompt({
+                        title: "Create Folder",
+                        label: "Folder Name",
+                        placeholder: "e.g. Physics Notes, Exam Prep...",
+                        icon: "create_new_folder",
+                        confirmText: "Create Folder"
+                    });
+                }
+
                 if (name) {
                     const newFolder = await window.NotesService.createFolder(name);
                     if (newFolder) {
                         await openMoveModal(); // Refresh dropdown
                         moveFolderSelect.value = newFolder.id;
+                        if (window.StudyOSUI) {
+                            window.StudyOSUI.toast(`Folder "${newFolder.name}" created!`, "success");
+                        }
                     }
                 }
             });
@@ -775,7 +796,11 @@ document.addEventListener("DOMContentLoaded", async () => {
 
                     showToast(`Converted! Note is now inside folder "${escapeHTML(folderName)}". <a href="folder-notes.html?id=${result.folder.id}" class="underline font-semibold ml-2">Open Folder Notes →</a>`, 5000);
                 } catch (err) {
-                    alert("Error converting note: " + err.message);
+                    if (window.StudyOSUI) {
+                        StudyOSUI.toast("Error converting note: " + err.message, "error");
+                    } else {
+                        showToast("Error converting note: " + err.message, 4000);
+                    }
                 } finally {
                     convertModalConfirm.disabled = false;
                     convertModalConfirm.textContent = "Convert to Folder";
@@ -938,7 +963,11 @@ document.addEventListener("DOMContentLoaded", async () => {
         }
 
         if (!textToProcess) {
-            alert("Please write or select some text first.");
+            if (window.StudyOSUI) {
+                StudyOSUI.toast("Please write or select some text first.", "warning");
+            } else {
+                showToast("Please write or select some text first.");
+            }
             return;
         }
 
