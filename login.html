@@ -435,9 +435,12 @@
         const loginBtn = document.getElementById('btn-login');
         const formLogin = document.getElementById('form-login');
 
-        // Show notice if redirected after a successful password reset or failed OAuth login
+        // Show notice if redirected after email verification, password reset, or failed OAuth login
         const urlParams = new URLSearchParams(window.location.search);
-        if (urlParams.get('reset') === 'success' && loginNoticeEl) {
+        if (urlParams.get('verified') === '1' && loginNoticeEl) {
+            loginNoticeEl.textContent = 'Your email is verified! You can now log in.';
+            loginNoticeEl.style.display = 'block';
+        } else if (urlParams.get('reset') === 'success' && loginNoticeEl) {
             loginNoticeEl.textContent = 'Your password has been reset. You can now log in with your new password.';
             loginNoticeEl.style.display = 'block';
         }
@@ -493,6 +496,14 @@
                 const data = await response.json();
 
                 if (!response.ok) {
+                    if (response.status === 403 && data.code === 'EMAIL_NOT_VERIFIED') {
+                        showError(data.message || 'Please verify your email address before logging in.');
+                        const targetEmail = data.email || identifier;
+                        setTimeout(() => {
+                            window.location.href = `verify-email.html?email=${encodeURIComponent(targetEmail)}`;
+                        }, 900);
+                        return;
+                    }
                     showError(data.message || 'Incorrect email/username or password. Please try again.');
                     loginBtn.disabled = false;
                     loginBtn.innerHTML = originalText;

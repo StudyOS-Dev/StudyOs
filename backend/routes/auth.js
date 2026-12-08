@@ -4,6 +4,7 @@ const rateLimit = require("express-rate-limit");
 const passport = require("passport");
 const User = require("../models/User");
 const emailService = require("../utils/email");
+const otpService = require("../utils/otp");
 const { isGoogleOAuthConfigured } = require("../config/passport");
 
 const router = express.Router();
@@ -15,6 +16,8 @@ const resetTokenRegex = /^[a-f0-9]{64}$/i;
 const RESET_TOKEN_TTL_MS = 15 * 60 * 1000; // 15 minutes
 const GENERIC_FORGOT_PASSWORD_MESSAGE =
   "If an account with that email exists, a password reset link has been sent.";
+const GENERIC_RESEND_OTP_MESSAGE =
+  "If an unverified account with that email exists, a new verification code has been sent.";
 
 const forgotPasswordLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -22,6 +25,22 @@ const forgotPasswordLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { message: "Too many password reset requests. Please try again later." }
+});
+
+const verifyOtpLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 15,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: "Too many verification attempts. Please wait a few minutes and try again." }
+});
+
+const resendOtpLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 15,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: "Too many code resend requests. Please try again later." }
 });
 
 function hashResetToken(rawToken) {
@@ -60,8 +79,21 @@ function establishSession(req, user, callback) {
 }
 
 /**
+ * Safely sends the verification OTP email without crashing signup/resend if SMTP fails,
+ * keeping the account unverified so the user can retry via Resend.
+ */
+async function sendOtpSafely({ to, name, otp }) {
+  try {
+    await emailService.sendVerificationOtpEmail({ to, name, otp });
+  } catch (mailErr) {
+    console.error("StudyOS Auth: Failed to send verification OTP email:", mailErr.message);
+  }
+}
+
+/**
  * POST /api/auth/signup
- * Register a new user in MongoDB Atlas
+ * Register a new unverified user and email a 6-digit verification OTP (no session yet).
+ * Re-signing up on an existing unverified local email updates that account and resends a fresh OTP.
  */
 router.post("/signup", async (req, res, next) => {
   try {
@@ -96,36 +128,269 @@ router.post("/signup", async (req, res, next) => {
       return res.status(400).json({ message: "Passwords do not match." });
     }
 
-    // Check for duplicate email or username
-    const existing = await User.findOne({
-      $or: [{ email: cleanEmail }, { username: cleanUsername }]
-    });
+    if (!otpService.isOtpConfigured()) {
+      return res.status(503).json({
+        message: "Email verification is currently unavailable. Please try again later."
+      });
+    }
 
-    if (existing) {
-      if (existing.email === cleanEmail) {
+    const existingByEmail = await User.findOne({ email: cleanEmail });
+
+    if (existingByEmail) {
+      // Verified accounts (local or Google) preserve standard duplicate-email protection
+      if (existingByEmail.emailVerified || existingByEmail.googleId) {
         return res.status(409).json({ message: "An account with this email already exists." });
       }
+
+      // Check that the requested username is not held by a different user
+      const existingByUsername = await User.findOne({ username: cleanUsername });
+      if (existingByUsername && String(existingByUsername._id) !== String(existingByEmail._id)) {
+        return res.status(409).json({ message: "An account with this username already exists." });
+      }
+
+      const cooldownSeconds = otpService.getCooldownRemainingSeconds(
+        existingByEmail.emailOtpLastSentAt
+      );
+      if (cooldownSeconds > 0) {
+        return res.status(429).json({
+          message: `Please wait ${cooldownSeconds} seconds before requesting a new verification code.`,
+          cooldownSeconds
+        });
+      }
+
+      const now = new Date();
+      const otp = otpService.generateOtpCode();
+      const otpHash = otpService.hashOtp(existingByEmail._id, otp);
+      const otpExpires = new Date(now.getTime() + otpService.OTP_EXPIRY_MS);
+      const hashedPassword = await User.hashPassword(password);
+
+      await User.findOneAndUpdate(
+        { _id: existingByEmail._id, emailVerified: false },
+        {
+          $set: {
+            name: cleanName,
+            username: cleanUsername,
+            password: hashedPassword,
+            authProviders: ["local"],
+            emailVerified: false,
+            emailOtpHash: otpHash,
+            emailOtpExpires: otpExpires,
+            emailOtpAttempts: 0,
+            emailOtpLastSentAt: now
+          }
+        },
+        { new: true }
+      );
+
+      await sendOtpSafely({ to: cleanEmail, name: cleanName, otp });
+
+      return res.status(200).json({
+        needsVerification: true,
+        email: cleanEmail,
+        message: "Verification code sent! Please check your email."
+      });
+    }
+
+    // New email: still check for duplicate username
+    const existingByUsername = await User.findOne({ username: cleanUsername });
+    if (existingByUsername) {
       return res.status(409).json({ message: "An account with this username already exists." });
     }
 
-    // Create user (password will be automatically hashed by pre-save hook)
+    // Create unverified user (pre-save hook hashes password; _id is generated on instantiation)
+    const now = new Date();
     const user = new User({
       name: cleanName,
       email: cleanEmail,
       username: cleanUsername,
-      password: password
+      password: password,
+      authProviders: ["local"],
+      emailVerified: false
     });
+
+    const otp = otpService.generateOtpCode();
+    user.emailOtpHash = otpService.hashOtp(user._id, otp);
+    user.emailOtpExpires = new Date(now.getTime() + otpService.OTP_EXPIRY_MS);
+    user.emailOtpAttempts = 0;
+    user.emailOtpLastSentAt = now;
 
     await user.save();
+    await sendOtpSafely({ to: user.email, name: user.name, otp });
 
-    // Regenerate session to prevent session fixation attacks
-    establishSession(req, user, (err, publicUser) => {
-      if (err) return next(err);
-      return res.status(201).json({
-        message: "Account created successfully!",
-        user: publicUser
-      });
+    return res.status(201).json({
+      needsVerification: true,
+      email: user.email,
+      message: "Account created! Please check your email for your 6-digit verification code."
     });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * POST /api/auth/verify-otp
+ * Verifies a 6-digit signup OTP using an atomic attempt increment to prevent parallel guessing.
+ * Does not create a session; client redirects to login.html?verified=1.
+ */
+router.post("/verify-otp", verifyOtpLimiter, async (req, res, next) => {
+  try {
+    if (!otpService.isOtpConfigured()) {
+      return res.status(503).json({
+        message: "Email verification is currently unavailable. Please try again later."
+      });
+    }
+
+    const cleanEmail = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+    const submittedOtp = typeof req.body?.otp === "string" ? req.body.otp.trim() : "";
+
+    if (!cleanEmail || !emailRegex.test(cleanEmail) || !otpService.OTP_FORMAT_REGEX.test(submittedOtp)) {
+      return res.status(400).json({
+        message: "Please enter a valid email address and 6-digit verification code."
+      });
+    }
+
+    const now = new Date();
+
+    // Atomically increment attempt count before comparing hashes so concurrent requests cannot race past 5 attempts
+    const candidate = await User.findOneAndUpdate(
+      {
+        email: cleanEmail,
+        emailVerified: false,
+        emailOtpHash: { $ne: null },
+        emailOtpExpires: { $gt: now },
+        emailOtpAttempts: { $lt: otpService.OTP_MAX_ATTEMPTS }
+      },
+      { $inc: { emailOtpAttempts: 1 } },
+      { new: true }
+    );
+
+    if (!candidate) {
+      // Silently purge expired/exhausted OTP fields on unverified accounts without leaking account state
+      await User.updateOne(
+        {
+          email: cleanEmail,
+          emailVerified: false,
+          emailOtpHash: { $ne: null },
+          $or: [
+            { emailOtpExpires: { $lte: now } },
+            { emailOtpAttempts: { $gte: otpService.OTP_MAX_ATTEMPTS } }
+          ]
+        },
+        {
+          $set: {
+            emailOtpHash: null,
+            emailOtpExpires: null,
+            emailOtpAttempts: 0
+          }
+        }
+      );
+
+      return res.status(400).json({
+        message: "Invalid or expired code. Please request a new verification code."
+      });
+    }
+
+    const isMatch = otpService.verifyOtpHash(candidate._id, submittedOtp, candidate.emailOtpHash);
+    if (isMatch) {
+      await User.updateOne(
+        { _id: candidate._id, emailVerified: false },
+        {
+          $set: {
+            emailVerified: true,
+            emailOtpHash: null,
+            emailOtpExpires: null,
+            emailOtpAttempts: 0,
+            emailOtpLastSentAt: null
+          }
+        }
+      );
+
+      return res.status(200).json({
+        verified: true,
+        message: "Email verified successfully! You can now log in."
+      });
+    }
+
+    const attemptsRemaining = Math.max(0, otpService.OTP_MAX_ATTEMPTS - candidate.emailOtpAttempts);
+
+    if (attemptsRemaining === 0) {
+      await User.updateOne(
+        { _id: candidate._id, emailVerified: false },
+        {
+          $set: {
+            emailOtpHash: null,
+            emailOtpExpires: null,
+            emailOtpAttempts: 0
+          }
+        }
+      );
+
+      return res.status(400).json({
+        message: "Invalid or expired code. Too many failed attempts—please request a new code.",
+        attemptsRemaining: 0
+      });
+    }
+
+    return res.status(400).json({
+      message: `Invalid or expired code. ${attemptsRemaining} attempt${attemptsRemaining === 1 ? "" : "s"} remaining.`,
+      attemptsRemaining
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * POST /api/auth/resend-otp
+ * Issues a fresh OTP for unverified local accounts outside the 60s cooldown,
+ * while always returning a generic 200 response to avoid account enumeration.
+ */
+router.post("/resend-otp", resendOtpLimiter, async (req, res, next) => {
+  try {
+    if (!otpService.isOtpConfigured()) {
+      return res.status(503).json({
+        message: "Email verification is currently unavailable. Please try again later."
+      });
+    }
+
+    const cleanEmail = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+    if (!cleanEmail || !emailRegex.test(cleanEmail)) {
+      return res.status(400).json({ message: "Please enter a valid email address." });
+    }
+
+    const user = await User.findOne({ email: cleanEmail }).select(
+      "_id name email emailVerified googleId emailOtpLastSentAt"
+    );
+
+    if (!user || user.emailVerified || user.googleId) {
+      return res.status(200).json({ message: GENERIC_RESEND_OTP_MESSAGE });
+    }
+
+    const cooldownSeconds = otpService.getCooldownRemainingSeconds(user.emailOtpLastSentAt);
+    if (cooldownSeconds > 0) {
+      return res.status(200).json({ message: GENERIC_RESEND_OTP_MESSAGE });
+    }
+
+    const now = new Date();
+    const otp = otpService.generateOtpCode();
+    const otpHash = otpService.hashOtp(user._id, otp);
+    const otpExpires = new Date(now.getTime() + otpService.OTP_EXPIRY_MS);
+
+    await User.updateOne(
+      { _id: user._id, emailVerified: false },
+      {
+        $set: {
+          emailOtpHash: otpHash,
+          emailOtpExpires: otpExpires,
+          emailOtpAttempts: 0,
+          emailOtpLastSentAt: now
+        }
+      }
+    );
+
+    await sendOtpSafely({ to: user.email, name: user.name, otp });
+
+    return res.status(200).json({ message: GENERIC_RESEND_OTP_MESSAGE });
   } catch (error) {
     next(error);
   }
@@ -159,6 +424,15 @@ router.post("/login", async (req, res, next) => {
     if (!isMatch) {
       return res.status(401).json({
         message: "Incorrect email/username or password. Please try again."
+      });
+    }
+
+    // Check email verification ONLY after confirming the password so unverified status is never leaked
+    if (user.emailVerified === false) {
+      return res.status(403).json({
+        message: "Please verify your email address before logging in.",
+        code: "EMAIL_NOT_VERIFIED",
+        email: user.email
       });
     }
 
@@ -414,6 +688,11 @@ router.post("/reset-password", async (req, res, next) => {
       {
         $set: {
           password: hashedPassword,
+          emailVerified: true,
+          emailOtpHash: null,
+          emailOtpExpires: null,
+          emailOtpAttempts: 0,
+          emailOtpLastSentAt: null,
           resetPasswordToken: null,
           resetPasswordExpires: null
         },
