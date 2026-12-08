@@ -1,11 +1,30 @@
+const crypto = require("crypto");
 const express = require("express");
+const rateLimit = require("express-rate-limit");
 const User = require("../models/User");
+const emailService = require("../utils/email");
 
 const router = express.Router();
 
 const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const usernameRegex = /^[a-zA-Z0-9_]{3,20}$/;
 const passwordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^a-zA-Z\d\s]).{8,}$/;
+const resetTokenRegex = /^[a-f0-9]{64}$/i;
+const RESET_TOKEN_TTL_MS = 15 * 60 * 1000; // 15 minutes
+const GENERIC_FORGOT_PASSWORD_MESSAGE =
+  "If an account with that email exists, a password reset link has been sent.";
+
+const forgotPasswordLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: "Too many password reset requests. Please try again later." }
+});
+
+function hashResetToken(rawToken) {
+  return crypto.createHash("sha256").update(rawToken).digest("hex");
+}
 
 /**
  * POST /api/auth/signup
@@ -196,6 +215,176 @@ router.get("/me", (req, res) => {
     authenticated: false,
     user: null
   });
+});
+
+/**
+ * POST /api/auth/forgot-password
+ * Generate a single-use password reset token and email a reset link.
+ * Always returns a generic 200 response for valid email inputs to prevent account enumeration.
+ */
+router.post("/forgot-password", forgotPasswordLimiter, async (req, res, next) => {
+  try {
+    const rawEmail = typeof req.body?.email === "string" ? req.body.email : "";
+    const cleanEmail = rawEmail.trim().toLowerCase();
+
+    if (!cleanEmail || !emailRegex.test(cleanEmail)) {
+      return res.status(400).json({ message: "Please enter a valid email address." });
+    }
+
+    const user = await User.findOne({ email: cleanEmail }).select("_id email name");
+    if (!user) {
+      return res.status(200).json({ message: GENERIC_FORGOT_PASSWORD_MESSAGE });
+    }
+
+    const rawToken = crypto.randomBytes(32).toString("hex");
+    const hashedToken = hashResetToken(rawToken);
+    const expiresAt = new Date(Date.now() + RESET_TOKEN_TTL_MS);
+
+    await User.updateOne(
+      { _id: user._id },
+      {
+        $set: {
+          resetPasswordToken: hashedToken,
+          resetPasswordExpires: expiresAt
+        }
+      }
+    );
+
+    const mailResult = await emailService.sendPasswordResetEmail({
+      to: user.email,
+      name: user.name,
+      rawToken
+    });
+
+    // Clear the stored token only if SMTP failed in production (no dev fallback URL logged)
+    if (mailResult && mailResult.sent === false && !mailResult.loggedFallback) {
+      try {
+        await User.updateOne(
+          { _id: user._id },
+          { $set: { resetPasswordToken: null, resetPasswordExpires: null } }
+        );
+      } catch (cleanupErr) {
+        console.error("StudyOS Auth: Failed to clean up reset token after mail error:", cleanupErr);
+      }
+    }
+
+    return res.status(200).json({ message: GENERIC_FORGOT_PASSWORD_MESSAGE });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * GET /api/auth/reset-password
+ * Validate whether a password reset token exists and has not expired.
+ */
+router.get("/reset-password", async (req, res, next) => {
+  try {
+    const rawToken = typeof req.query?.token === "string" ? req.query.token.trim() : "";
+
+    if (!rawToken || !resetTokenRegex.test(rawToken)) {
+      return res.status(400).json({
+        valid: false,
+        message: "This password reset link is invalid or has expired."
+      });
+    }
+
+    const hashedToken = hashResetToken(rawToken);
+    const user = await User.findOne({
+      resetPasswordToken: hashedToken,
+      resetPasswordExpires: { $gt: new Date() }
+    }).select("_id");
+
+    if (!user) {
+      return res.status(400).json({
+        valid: false,
+        message: "This password reset link is invalid or has expired."
+      });
+    }
+
+    return res.status(200).json({
+      valid: true,
+      message: "Reset token is valid."
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * POST /api/auth/reset-password
+ * Verify token, update password using bcryptjs, and invalidate the reset token immediately.
+ */
+router.post("/reset-password", async (req, res, next) => {
+  try {
+    const { token, password, confirmPassword, confirm } = req.body || {};
+    const rawToken = typeof token === "string" ? token.trim() : "";
+    const confirmVal = confirmPassword !== undefined ? confirmPassword : confirm;
+
+    if (!rawToken || !resetTokenRegex.test(rawToken)) {
+      return res.status(400).json({
+        message: "This password reset link is invalid or has expired."
+      });
+    }
+
+    if (typeof password !== "string" || !password) {
+      return res.status(400).json({ message: "New password is required." });
+    }
+
+    if (!passwordRegex.test(password)) {
+      return res.status(400).json({
+        message:
+          "Password must be at least 8 characters with uppercase, lowercase, a number, and a special character."
+      });
+    }
+
+    if (confirmVal !== undefined && password !== confirmVal) {
+      return res.status(400).json({ message: "Passwords do not match." });
+    }
+
+    const hashedToken = hashResetToken(rawToken);
+    const hashedPassword = await User.hashPassword(password);
+
+    const updatedUser = await User.findOneAndUpdate(
+      {
+        resetPasswordToken: hashedToken,
+        resetPasswordExpires: { $gt: new Date() }
+      },
+      {
+        $set: {
+          password: hashedPassword,
+          resetPasswordToken: null,
+          resetPasswordExpires: null
+        }
+      },
+      { new: true }
+    );
+
+    if (!updatedUser) {
+      return res.status(400).json({
+        message: "This password reset link is invalid or has expired."
+      });
+    }
+
+    // If the user happened to have an active browser session for this account, clear it
+    if (req.session && req.session.user && String(req.session.user.id) === String(updatedUser._id)) {
+      req.session.destroy((err) => {
+        if (err) {
+          console.error("StudyOS Auth: Failed to clear session after password reset:", err);
+        }
+        return res.status(200).json({
+          message: "Your password has been reset successfully. You can now log in."
+        });
+      });
+      return;
+    }
+
+    return res.status(200).json({
+      message: "Your password has been reset successfully. You can now log in."
+    });
+  } catch (error) {
+    next(error);
+  }
 });
 
 module.exports = router;

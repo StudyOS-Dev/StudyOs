@@ -145,7 +145,13 @@ app.use("/images", express.static(path.join(PROJECT_ROOT, "images")));
 app.use("/assets", express.static(path.join(PROJECT_ROOT, "assets")));
 
 // Page groups for server-side access control
-const publicHtmlPages = new Set(["index.html", "login.html", "signup.html"]);
+const publicHtmlPages = new Set([
+  "index.html",
+  "login.html",
+  "signup.html",
+  "forgot-password.html",
+  "reset-password.html"
+]);
 const protectedHtmlPages = new Set([
   "dashboard.html",
   "library.html",
@@ -196,6 +202,17 @@ app.get(["/login", "/login.html"], redirectIfAuthenticated, (req, res) => {
 // Public signup page (redirects to /dashboard.html if already logged in)
 app.get(["/signup", "/signup.html"], redirectIfAuthenticated, (req, res) => {
   res.sendFile(path.join(PROJECT_ROOT, "signup.html"));
+});
+
+// Public forgot password page (redirects to /dashboard.html if already logged in)
+app.get(["/forgot-password", "/forgot-password.html"], redirectIfAuthenticated, (req, res) => {
+  res.sendFile(path.join(PROJECT_ROOT, "forgot-password.html"));
+});
+
+// Public reset password page (always accessible so reset email links work)
+app.get(["/reset-password", "/reset-password.html"], (req, res) => {
+  setNoCacheHeaders(res);
+  res.sendFile(path.join(PROJECT_ROOT, "reset-password.html"));
 });
 
 // Server-side protected pages
