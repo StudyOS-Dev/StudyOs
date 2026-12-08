@@ -29,8 +29,22 @@ const userSchema = new mongoose.Schema(
     },
     password: {
       type: String,
-      required: [true, "Password is required"],
+      required: false,
+      default: null,
       minlength: [8, "Password must be at least 8 characters"]
+    },
+    googleId: {
+      type: String,
+      default: null
+    },
+    authProviders: {
+      type: [String],
+      enum: ["local", "google"],
+      default: ["local"]
+    },
+    avatar: {
+      type: String,
+      default: null
     },
     resetPasswordToken: {
       type: String,
@@ -46,10 +60,20 @@ const userSchema = new mongoose.Schema(
   }
 );
 
-// Never expose password hash or reset tokens in JSON serialization
+// Enforce uniqueness only on string googleId values so multiple local users with googleId: null never collide
+userSchema.index(
+  { googleId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { googleId: { $type: "string" } }
+  }
+);
+
+// Never expose password hash, OAuth IDs, or reset tokens in JSON serialization
 userSchema.set("toJSON", {
   transform: (doc, ret) => {
     delete ret.password;
+    delete ret.googleId;
     delete ret.resetPasswordToken;
     delete ret.resetPasswordExpires;
     delete ret.__v;

@@ -1,8 +1,10 @@
 const crypto = require("crypto");
 const express = require("express");
 const rateLimit = require("express-rate-limit");
+const passport = require("passport");
 const User = require("../models/User");
 const emailService = require("../utils/email");
+const { isGoogleOAuthConfigured } = require("../config/passport");
 
 const router = express.Router();
 
@@ -24,6 +26,37 @@ const forgotPasswordLimiter = rateLimit({
 
 function hashResetToken(rawToken) {
   return crypto.createHash("sha256").update(rawToken).digest("hex");
+}
+
+/**
+ * Formats the public user object stored inside req.session.user and returned to the client.
+ */
+function buildPublicUser(user) {
+  return {
+    id: user._id,
+    name: user.name,
+    username: user.username,
+    email: user.email,
+    avatar: user.avatar || null
+  };
+}
+
+/**
+ * Regenerates the session ID and persists req.session.user so local login, signup,
+ * and Google OAuth all share the exact same session fixation protection and cookie flow.
+ */
+function establishSession(req, user, callback) {
+  const publicUser = buildPublicUser(user);
+  req.session.regenerate((regenErr) => {
+    if (regenErr) return callback(regenErr);
+
+    req.session.user = publicUser;
+
+    req.session.save((saveErr) => {
+      if (saveErr) return callback(saveErr);
+      return callback(null, publicUser);
+    });
+  });
 }
 
 /**
@@ -85,25 +118,12 @@ router.post("/signup", async (req, res, next) => {
 
     await user.save();
 
-    const publicUser = {
-      id: user._id,
-      name: user.name,
-      username: user.username,
-      email: user.email
-    };
-
     // Regenerate session to prevent session fixation attacks
-    req.session.regenerate((err) => {
+    establishSession(req, user, (err, publicUser) => {
       if (err) return next(err);
-
-      req.session.user = publicUser;
-
-      req.session.save((saveErr) => {
-        if (saveErr) return next(saveErr);
-        return res.status(201).json({
-          message: "Account created successfully!",
-          user: publicUser
-        });
+      return res.status(201).json({
+        message: "Account created successfully!",
+        user: publicUser
       });
     });
   } catch (error) {
@@ -142,25 +162,12 @@ router.post("/login", async (req, res, next) => {
       });
     }
 
-    const publicUser = {
-      id: user._id,
-      name: user.name,
-      username: user.username,
-      email: user.email
-    };
-
     // Regenerate session ID upon successful login
-    req.session.regenerate((err) => {
+    establishSession(req, user, (err, publicUser) => {
       if (err) return next(err);
-
-      req.session.user = publicUser;
-
-      req.session.save((saveErr) => {
-        if (saveErr) return next(saveErr);
-        return res.json({
-          message: "Login successful!",
-          user: publicUser
-        });
+      return res.json({
+        message: "Login successful!",
+        user: publicUser
       });
     });
   } catch (error) {
@@ -215,6 +222,60 @@ router.get("/me", (req, res) => {
     authenticated: false,
     user: null
   });
+});
+
+/**
+ * GET /api/auth/providers
+ * Exposes which optional OAuth providers are configured so login/signup pages
+ * can gracefully hide or disable unconfigured social sign-in buttons.
+ */
+router.get("/providers", (_req, res) => {
+  return res.json({
+    google: isGoogleOAuthConfigured()
+  });
+});
+
+/**
+ * GET /api/auth/google
+ * Starts the Google OAuth2 flow with profile/email scopes and CSRF state protection.
+ */
+router.get("/google", (req, res, next) => {
+  if (!isGoogleOAuthConfigured()) {
+    return res.redirect("/login.html?error=oauth");
+  }
+
+  return passport.authenticate("google", {
+    scope: ["profile", "email"],
+    session: false
+  })(req, res, next);
+});
+
+/**
+ * GET /api/auth/google/callback
+ * Handles Google's OAuth callback, establishes the standard StudyOS session on success,
+ * and redirects cleanly to /login.html?error=oauth on failure or cancellation.
+ */
+router.get("/google/callback", (req, res, next) => {
+  if (!isGoogleOAuthConfigured()) {
+    return res.redirect("/login.html?error=oauth");
+  }
+
+  passport.authenticate("google", { session: false }, (err, user) => {
+    if (err || !user) {
+      if (err) {
+        console.error("StudyOS Auth: Google OAuth callback error:", err.message || "OAuth failed");
+      }
+      return res.redirect("/login.html?error=oauth");
+    }
+
+    establishSession(req, user, (sessionErr) => {
+      if (sessionErr) {
+        console.error("StudyOS Auth: Failed to create session after Google OAuth:", sessionErr.message);
+        return res.redirect("/login.html?error=oauth");
+      }
+      return res.redirect("/dashboard.html");
+    });
+  })(req, res, next);
 });
 
 /**
@@ -355,6 +416,9 @@ router.post("/reset-password", async (req, res, next) => {
           password: hashedPassword,
           resetPasswordToken: null,
           resetPasswordExpires: null
+        },
+        $addToSet: {
+          authProviders: "local"
         }
       },
       { new: true }

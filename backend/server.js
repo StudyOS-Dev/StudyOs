@@ -7,7 +7,9 @@ const session = require("express-session");
 const { MongoStore } = require("connect-mongo");
 const rateLimit = require("express-rate-limit");
 const helmet = require("helmet");
+const passport = require("passport");
 
+const { configurePassport } = require("./config/passport");
 const authRoutes = require("./routes/auth");
 const folderRoutes = require("./routes/folders");
 const resourceRoutes = require("./routes/resources");
@@ -74,6 +76,10 @@ app.use(
     }
   })
 );
+
+// Initialize Passport (stateless OAuth; sessions are managed by express-session above)
+configurePassport(passport);
+app.use(passport.initialize());
 
 // Origin validation for authentication POST actions
 app.use("/api/auth", (req, res, next) => {
