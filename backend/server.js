@@ -10,6 +10,7 @@ const helmet = require("helmet");
 const passport = require("passport");
 
 const { configurePassport } = require("./config/passport");
+const { warnIfOtpUnconfigured } = require("./utils/otp");
 const authRoutes = require("./routes/auth");
 const folderRoutes = require("./routes/folders");
 const resourceRoutes = require("./routes/resources");
@@ -79,6 +80,7 @@ app.use(
 
 // Initialize Passport (stateless OAuth; sessions are managed by express-session above)
 configurePassport(passport);
+warnIfOtpUnconfigured();
 app.use(passport.initialize());
 
 // Origin validation for authentication POST actions
@@ -155,6 +157,7 @@ const publicHtmlPages = new Set([
   "index.html",
   "login.html",
   "signup.html",
+  "verify-email.html",
   "forgot-password.html",
   "reset-password.html"
 ]);
@@ -208,6 +211,11 @@ app.get(["/login", "/login.html"], redirectIfAuthenticated, (req, res) => {
 // Public signup page (redirects to /dashboard.html if already logged in)
 app.get(["/signup", "/signup.html"], redirectIfAuthenticated, (req, res) => {
   res.sendFile(path.join(PROJECT_ROOT, "signup.html"));
+});
+
+// Public email verification page (redirects to /dashboard.html if already logged in)
+app.get(["/verify-email", "/verify-email.html"], redirectIfAuthenticated, (req, res) => {
+  res.sendFile(path.join(PROJECT_ROOT, "verify-email.html"));
 });
 
 // Public forgot password page (redirects to /dashboard.html if already logged in)

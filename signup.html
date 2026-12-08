@@ -549,6 +549,13 @@
                     return;
                 }
 
+                if (data.needsVerification) {
+                    const targetEmail = data.email || email;
+                    signupBtn.innerHTML = 'Code sent! Redirecting...';
+                    window.location.href = `verify-email.html?email=${encodeURIComponent(targetEmail)}&sent=1`;
+                    return;
+                }
+
                 localStorage.setItem('currentUser', JSON.stringify(data.user));
                 signupBtn.innerHTML = 'Account created! Redirecting...';
                 window.location.href = 'dashboard.html';

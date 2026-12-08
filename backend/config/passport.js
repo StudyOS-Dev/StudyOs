@@ -158,15 +158,35 @@ async function verifyGoogleProfile(_accessToken, _refreshToken, profile, done) {
         linkSet.avatar = avatar;
       }
 
+      let updateDoc;
+      if (!existingByEmail.emailVerified) {
+        // Security fix: wipe any unverified local password & OTP state so a prior email squatter cannot log in
+        updateDoc = {
+          $set: {
+            ...linkSet,
+            emailVerified: true,
+            password: null,
+            authProviders: ["google"],
+            emailOtpHash: null,
+            emailOtpExpires: null,
+            emailOtpAttempts: 0,
+            emailOtpLastSentAt: null
+          }
+        };
+      } else {
+        // Account was already verified — preserve local password and append Google provider
+        updateDoc = {
+          $set: linkSet,
+          $addToSet: { authProviders: "google" }
+        };
+      }
+
       const linkedUser = await User.findOneAndUpdate(
         {
           _id: existingByEmail._id,
           $or: [{ googleId: null }, { googleId: { $exists: false } }]
         },
-        {
-          $set: linkSet,
-          $addToSet: { authProviders: "google" }
-        },
+        updateDoc,
         { new: true }
       );
 
@@ -177,7 +197,7 @@ async function verifyGoogleProfile(_accessToken, _refreshToken, profile, done) {
       return done(null, linkedUser);
     }
 
-    // 3. No matching account exists — create a new Google-only user (password remains null)
+    // 3. No matching account exists — create a new verified Google-only user (password remains null)
     const username = await generateUniqueUsername(cleanEmail, displayName);
     const newUser = new User({
       name: displayName,
@@ -186,7 +206,8 @@ async function verifyGoogleProfile(_accessToken, _refreshToken, profile, done) {
       password: null,
       googleId,
       authProviders: ["google"],
-      avatar
+      avatar,
+      emailVerified: true
     });
 
     await newUser.save();

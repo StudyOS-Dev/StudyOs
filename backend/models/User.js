@@ -46,6 +46,26 @@ const userSchema = new mongoose.Schema(
       type: String,
       default: null
     },
+    emailVerified: {
+      type: Boolean,
+      default: false
+    },
+    emailOtpHash: {
+      type: String,
+      default: null
+    },
+    emailOtpExpires: {
+      type: Date,
+      default: null
+    },
+    emailOtpAttempts: {
+      type: Number,
+      default: 0
+    },
+    emailOtpLastSentAt: {
+      type: Date,
+      default: null
+    },
     resetPasswordToken: {
       type: String,
       default: null
@@ -69,11 +89,15 @@ userSchema.index(
   }
 );
 
-// Never expose password hash, OAuth IDs, or reset tokens in JSON serialization
+// Never expose password hash, OAuth IDs, OTP secrets, or reset tokens in JSON serialization
 userSchema.set("toJSON", {
   transform: (doc, ret) => {
     delete ret.password;
     delete ret.googleId;
+    delete ret.emailOtpHash;
+    delete ret.emailOtpExpires;
+    delete ret.emailOtpAttempts;
+    delete ret.emailOtpLastSentAt;
     delete ret.resetPasswordToken;
     delete ret.resetPasswordExpires;
     delete ret.__v;
