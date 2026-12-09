@@ -792,7 +792,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 StudyOS AI Tutor — ${escapeHTML(folderName)}
             </h3>
             <p class="text-xs text-on-surface-variant leading-relaxed mb-6">
-                Ask questions, review key concepts, generate practice quizzes, or attach your notes and resources as context.
+                Ask questions, review key concepts, generate flashcards, or attach your notes and resources as context.
             </p>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 w-full text-left">
                 <button type="button" class="empty-prompt-card p-3 rounded-xl bg-surface-container-low/70 hover:bg-surface-container-high border border-outline-variant/30 hover:border-primary/50 text-xs transition-all text-on-surface cursor-pointer"
@@ -801,9 +801,9 @@ document.addEventListener('DOMContentLoaded', async () => {
                     <span class="text-[11px] text-on-surface-variant">Get a concise study outline</span>
                 </button>
                 <button type="button" class="empty-prompt-card p-3 rounded-xl bg-surface-container-low/70 hover:bg-surface-container-high border border-outline-variant/30 hover:border-primary/50 text-xs transition-all text-on-surface cursor-pointer"
-                    data-prompt="Generate a 3-question practice quiz on this folder.">
-                    <span class="text-primary font-semibold block mb-0.5">❓ Practice Quiz</span>
-                    <span class="text-[11px] text-on-surface-variant">Test your knowledge</span>
+                    data-prompt="Generate key flashcards and definitions for this topic.">
+                    <span class="text-primary font-semibold block mb-0.5">🗂️ Key Flashcards</span>
+                    <span class="text-[11px] text-on-surface-variant">Build an active-recall deck</span>
                 </button>
             </div>
         `;
@@ -816,6 +816,15 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
 
         chatStream.appendChild(emptyDiv);
+    }
+
+    function formatAssistantMessageHTML(content) {
+        const escaped = escapeHTML(content);
+        // Safely turn internal flashcard deck links (/flashcards.html?deck=<hexId>) into clickable buttons
+        return escaped.replace(
+            /(\/flashcards\.html\?deck=[a-f0-9]{24})/gi,
+            '<a href="$1" class="inline-flex items-center gap-1 mt-1 px-3 py-1.5 rounded-xl bg-primary-container text-on-primary-container font-semibold text-xs hover:brightness-110 transition-all no-underline shadow-sm"><span class="material-symbols-outlined text-[15px]">style</span><span>Open Flashcard Deck</span></a>'
+        );
     }
 
     function appendMessageToStream(msg, shouldScroll = true) {
@@ -845,7 +854,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                             Simulated AI
                         </span>
                     </div>
-                    <div class="chat-content leading-relaxed whitespace-pre-wrap">${escapeHTML(msg.content)}</div>
+                    <div class="chat-content leading-relaxed whitespace-pre-wrap">${formatAssistantMessageHTML(msg.content)}</div>
                     <span class="text-[10px] font-code-sm text-on-surface-variant/60 block mt-2">${timeAgo(msg.timestamp)}</span>
                 </div>
             `;
@@ -860,8 +869,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     let typingIndicatorElement = null;
-    function showTypingIndicator() {
-        if (typingIndicatorElement) return;
+    function showTypingIndicator(customMessage = 'Thinking...') {
+        if (typingIndicatorElement) {
+            const labelEl = typingIndicatorElement.querySelector('.typing-label');
+            if (labelEl) labelEl.textContent = customMessage;
+            return;
+        }
         typingIndicatorElement = document.createElement('div');
         typingIndicatorElement.className = 'flex gap-3 max-w-[85%] self-start animate-in fade-in duration-150';
         typingIndicatorElement.innerHTML = `
@@ -872,7 +885,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 <span class="w-1.5 h-1.5 rounded-full bg-primary animate-bounce"></span>
                 <span class="w-1.5 h-1.5 rounded-full bg-primary animate-bounce [animation-delay:0.2s]"></span>
                 <span class="w-1.5 h-1.5 rounded-full bg-primary animate-bounce [animation-delay:0.4s]"></span>
-                <span class="text-[11px] font-code-sm text-on-surface-variant/70 ml-2">Thinking...</span>
+                <span class="typing-label text-[11px] font-code-sm text-on-surface-variant/70 ml-2">${escapeHTML(customMessage)}</span>
             </div>
         `;
         chatStream.appendChild(typingIndicatorElement);
@@ -884,6 +897,13 @@ document.addEventListener('DOMContentLoaded', async () => {
             typingIndicatorElement.remove();
             typingIndicatorElement = null;
         }
+    }
+
+    function isFlashcardGenerationPrompt(text) {
+        if (!text || typeof text !== 'string') return false;
+        const lower = text.toLowerCase();
+        if (!/\bflash\s*cards?\b/i.test(lower)) return false;
+        return /\b(create|generate|make|build|turn|convert|produce|give|prepare)\b/i.test(lower);
     }
 
     // ----------------------------------------------------
@@ -928,13 +948,84 @@ document.addEventListener('DOMContentLoaded', async () => {
                 appendMessageToStream(userMsgResult, true);
                 renderActiveConversationHeader();
                 renderConversationsList();
-                showTypingIndicator();
+                showTypingIndicator(
+                    isFlashcardGenerationPrompt(cleanText)
+                        ? 'Creating your flashcards...'
+                        : 'Thinking...'
+                );
             }
 
-            // 2. Assemble Context Payload from Selected Materials
+            // 2. Branch: AI Flashcards Generation Flow
+            if (isFlashcardGenerationPrompt(cleanText)) {
+                const genRes = await fetch('/api/flashcards/generate', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json'
+                    },
+                    credentials: 'same-origin',
+                    body: JSON.stringify({
+                        conversationId: targetConvId,
+                        folderId,
+                        prompt: cleanText
+                    })
+                });
+
+                if (!genRes.ok) {
+                    const errBody = await genRes.json().catch(() => ({}));
+                    throw new Error(errBody.message || 'Failed to generate flashcards.');
+                }
+
+                const genData = await genRes.json();
+                const createdDeck = genData.deck || genData;
+
+                if (activeConversation && activeConversation.id === targetConvId) {
+                    removeTypingIndicator();
+                }
+
+                const deckLink = `/flashcards.html?deck=${encodeURIComponent(createdDeck.id)}`;
+                const modeNote = createdDeck.isSimulated
+                    ? ' (synthesized using StudyOS simulated card generator from your conversation context)'
+                    : '';
+                const summaryMsg =
+                    `Created flashcard deck **"${createdDeck.title}"** (${createdDeck.cardCount} cards • ${createdDeck.subject})${modeNote}.\n\n` +
+                    `${deckLink}`;
+
+                const assistantMsgResult = await window.ChatService.addMessage(
+                    targetConvId,
+                    'assistant',
+                    summaryMsg,
+                    Boolean(createdDeck.isSimulated)
+                );
+
+                if (convItem) {
+                    convItem.messageCount = (convItem.messageCount || 0) + 1;
+                    convItem.updatedAt = assistantMsgResult.timestamp;
+                }
+
+                if (activeConversation && activeConversation.id === targetConvId) {
+                    if (!activeConversation.messages.some(m => m.id === assistantMsgResult.id)) {
+                        activeConversation.messages.push(assistantMsgResult);
+                    }
+                    appendMessageToStream(assistantMsgResult, true);
+                    renderConversationsList();
+                }
+
+                if (window.StudyOSUI) {
+                    window.StudyOSUI.toast(`Created "${createdDeck.title}" (${createdDeck.cardCount} cards). Opening study mode...`, 'success');
+                }
+
+                // Automatically redirect to the Flashcards study page for this newly generated deck
+                setTimeout(() => {
+                    window.location.href = deckLink;
+                }, 450);
+                return;
+            }
+
+            // 3. Assemble Context Payload from Selected Materials
             const contextPayload = await assembleContextPayload();
 
-            // 3. Generate Simulated AI Reply with Attached Context
+            // 4. Generate Simulated AI Reply with Attached Context
             const folderName = currentFolder ? currentFolder.name : 'this subject';
             const replyText = await window.ChatService.generateMockResponse(cleanText, folderName, contextPayload);
 

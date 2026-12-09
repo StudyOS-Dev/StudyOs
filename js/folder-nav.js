@@ -5,14 +5,12 @@
  * - AI Chat (folder.html)
  * - Notes (folder-notes.html - Active in Phase 2)
  * - Resources (folder-resources.html - Phase 3)
- * - Flashcards (Future design proposal)
- * - Quizzes (Future design proposal)
+ * - Flashcards (flashcards.html)
  * 
  * Features:
  * - Preserves folder ID across navigation
  * - Reuses existing session authentication
  * - Handles missing or invalid folder IDs safely without crashing
- * - Keeps unreleased workspace tabs visibly disabled with "Soon" badges
  */
 
 (function () {
@@ -164,39 +162,28 @@
                         <span>Resources</span>
                     </a>
 
-                    <!-- Flashcards Tab (Design proposal only) -->
-                    <button type="button" disabled
-                        class="hidden sm:flex px-2 sm:px-3 py-1 text-xs font-label-md rounded-lg text-on-surface-variant/40 cursor-not-allowed items-center gap-1.5 opacity-60"
-                        title="Flashcards — Future proposal">
+                    <!-- Flashcards Tab -->
+                    <a href="flashcards.html?folderId=${encodeURIComponent(folderId)}"
+                        class="hidden sm:flex px-2.5 sm:px-3 py-1 text-xs font-label-md rounded-lg transition-all items-center gap-1.5 text-on-surface-variant hover:text-on-surface hover:bg-surface-variant/40"
+                        title="Open Flashcards Library">
                         <span class="material-symbols-outlined text-[14px]">style</span>
                         <span class="hidden lg:inline">Flashcards</span>
-                        <span class="text-[9px] px-1.5 py-0.2 rounded bg-surface-variant/50 text-on-surface-variant/60 uppercase font-mono tracking-wider">Soon</span>
-                    </button>
-
-                    <!-- Quizzes Tab (Design proposal only) -->
-                    <button type="button" disabled
-                        class="hidden sm:flex px-2 sm:px-3 py-1 text-xs font-label-md rounded-lg text-on-surface-variant/40 cursor-not-allowed items-center gap-1.5 opacity-60"
-                        title="Quizzes — Future proposal">
-                        <span class="material-symbols-outlined text-[14px]">quiz</span>
-                        <span class="hidden lg:inline">Quizzes</span>
-                        <span class="text-[9px] px-1.5 py-0.2 rounded bg-surface-variant/50 text-on-surface-variant/60 uppercase font-mono tracking-wider">Soon</span>
-                    </button>
+                    </a>
                 </nav>
 
-                <!-- Right: Dashboard Link & User Avatar -->
+                <!-- Right: Dashboard Link & User Profile -->
                 <div class="flex items-center gap-2 md:gap-3">
                     <a href="dashboard.html"
                         class="p-2 text-on-surface-variant hover:text-primary transition-colors rounded-lg hover:bg-surface-variant/40 active:scale-95 flex items-center justify-center"
                         title="Return to Dashboard">
                         <span class="material-symbols-outlined text-[20px]">dashboard</span>
                     </a>
-                    
-                    <div class="w-8 h-8 rounded-full bg-primary-container/20 border border-primary-container/40 overflow-hidden flex items-center justify-center text-primary font-semibold text-xs ml-1 select-none"
-                        title="${escapeHTML(currentUser?.name || 'User Account')}">
-                        ${getInitials(currentUser?.name || 'User')}
-                    </div>
+                    <div id="header-user-profile" data-compact="true" class="ml-1"></div>
                 </div>
             `;
+            if (window.StudyOSHeaderProfile && typeof window.StudyOSHeaderProfile.render === 'function') {
+                window.StudyOSHeaderProfile.render(currentUser);
+            }
             return;
         }
 

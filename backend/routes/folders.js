@@ -6,6 +6,7 @@ const Folder = require("../models/Folder");
 const Resource = require("../models/Resource");
 const Note = require("../models/Note");
 const Conversation = require("../models/Conversation");
+const FlashcardDeck = require("../models/FlashcardDeck");
 const { requireApiAuth } = require("../middleware/auth");
 const resourceRoutes = require("./resources");
 
@@ -273,6 +274,12 @@ router.delete("/:id", async (req, res, next) => {
     const noteUpdateResult = await Note.updateMany(
       { folder: id, owner: userId },
       { $set: { folder: null } }
+    );
+
+    // 5b. Unlink folderId on flashcard decks in this folder — PRESERVED in central Flashcards Library
+    await FlashcardDeck.updateMany(
+      { folderId: id, userId },
+      { $set: { folderId: null } }
     );
 
     // 6. Delete the Folder document itself
