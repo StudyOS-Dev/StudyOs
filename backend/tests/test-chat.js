@@ -21,14 +21,14 @@
 
 process.env.NODE_ENV = "test";
 const path = require("path");
-require("dotenv").config({ path: path.join(__dirname, ".env") });
+require("dotenv").config({ path: path.join(__dirname, "../.env") });
 process.env.NODE_ENV = "test";
 const mongoose = require("mongoose");
-const Conversation = require("./models/Conversation");
-const Folder = require("./models/Folder");
-const Resource = require("./models/Resource");
-const Note = require("./models/Note");
-const chatRoutes = require("./routes/chat");
+const Conversation = require("../models/Conversation");
+const Folder = require("../models/Folder");
+const Resource = require("../models/Resource");
+const Note = require("../models/Note");
+const chatRoutes = require("../routes/chat");
 
 /**
  * In-memory router dispatch helper for testing routes without external sockets.

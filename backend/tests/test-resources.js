@@ -16,13 +16,13 @@ process.env.NODE_ENV = "test";
 const path = require("path");
 const fs = require("fs");
 const crypto = require("crypto");
-require("dotenv").config({ path: path.join(__dirname, ".env") });
+require("dotenv").config({ path: path.join(__dirname, "../.env") });
 process.env.NODE_ENV = "test";
 const mongoose = require("mongoose");
-const Resource = require("./models/Resource");
-const Folder = require("./models/Folder");
-const Conversation = require("./models/Conversation");
-const resourceRoutes = require("./routes/resources");
+const Resource = require("../models/Resource");
+const Folder = require("../models/Folder");
+const Conversation = require("../models/Conversation");
+const resourceRoutes = require("../routes/resources");
 
 /**
  * In-memory router dispatch helper for testing routes without external sockets.
@@ -308,7 +308,7 @@ async function runTestSuite() {
   // ----------------------------------------------------
   console.log("\n[Section 4] Verifying Filesystem, Upload Filtering & Security Safeguards...");
 
-  const uploadDir = path.resolve(__dirname, "uploads/resources");
+  const uploadDir = path.resolve(__dirname, "../uploads/resources");
   // 19. Ensure upload directory exists
   assert(fs.existsSync(uploadDir), "backend/uploads/resources/ directory exists on disk");
 
@@ -325,7 +325,7 @@ async function runTestSuite() {
   assert(resourceRoutes.getSafeFilePath(sampleUuidFile) === path.join(uploadDir, sampleUuidFile), "getSafeFilePath resolves valid UUID file within upload directory");
 
   // 21. Verify uploads directory is NOT statically served by Express
-  const serverCode = fs.readFileSync(path.join(__dirname, "server.js"), "utf8");
+  const serverCode = fs.readFileSync(path.join(__dirname, "../server.js"), "utf8");
   const servesUploadsStatically = /express\.static\([^)]*uploads/i.test(serverCode);
   assert(!servesUploadsStatically, "Direct /uploads directory is NOT exposed as an Express static middleware in server.js");
 
@@ -405,7 +405,7 @@ async function runTestSuite() {
   assert(pptDisp.includes("filename*=UTF-8''Midterm%20Review%20(Final).pptx"), "formatContentDisposition safely encodes presentation filename");
 
   // 26. Frontend ResourcesService presentation category & validation verification
-  const { ResourcesService } = require("../js/resources-service.js");
+  const { ResourcesService } = require("../../frontend/js/resources-service.js");
   assert(ResourcesService.getFileCategory("application/vnd.openxmlformats-officedocument.presentationml.presentation", "lecture.pptx") === "presentation", "ResourcesService categorizes .pptx as presentation");
   assert(ResourcesService.getFileCategory("application/vnd.ms-powerpoint", "slides.ppt") === "presentation", "ResourcesService categorizes .ppt as presentation");
   assert(ResourcesService.getFileCategory("application/vnd.openxmlformats-officedocument.presentationml.slideshow", "kiosk.ppsx") === "presentation", "ResourcesService categorizes .ppsx as presentation");

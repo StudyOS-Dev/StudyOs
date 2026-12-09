@@ -151,36 +151,36 @@ app.get("/api/health", (req, res) => {
   });
 });
 
-// Serve frontend assets
-app.use("/js", express.static(path.join(PROJECT_ROOT, "js")));
-app.use("/css", express.static(path.join(PROJECT_ROOT, "css")));
-app.use("/images", express.static(path.join(PROJECT_ROOT, "images")));
-app.use("/assets", express.static(path.join(PROJECT_ROOT, "assets")));
+// Resolve organized frontend directories (classic HTML/JS + compiled React SPA)
+const FRONTEND_DIR = path.join(PROJECT_ROOT, "frontend");
+const FRONTEND_HTML_DIR = path.join(FRONTEND_DIR, "html");
+const FRONTEND_JS_DIR = path.join(FRONTEND_DIR, "js");
+const FRONTEND_REACT_DIST_DIR = path.join(FRONTEND_DIR, "react", "dist");
 
-// Serve React SPA static assets (built via Vite into frontend/dist)
+// Serve classic frontend JavaScript & optional static assets
+app.use("/js", express.static(FRONTEND_JS_DIR));
+app.use("/css", express.static(path.join(FRONTEND_DIR, "css")));
+app.use("/images", express.static(path.join(FRONTEND_DIR, "images")));
+app.use("/assets", express.static(path.join(FRONTEND_DIR, "assets")));
+
+// Serve React SPA static assets (built via Vite into frontend/react/dist)
 // Publicly served so Login and Signup React pages load assets before authentication;
 // protected React routes (/notes, /flashcards) remain guarded by requireAuth below.
-const FRONTEND_DIST_DIR = path.join(PROJECT_ROOT, "frontend", "dist");
-app.use("/react-app", express.static(FRONTEND_DIST_DIR));
+app.use("/react-app", express.static(FRONTEND_REACT_DIST_DIR));
 
-function sendReactApp(res, fallbackHtmlPath) {
-  const reactIndexPath = path.join(FRONTEND_DIST_DIR, "index.html");
+function sendReactApp(res) {
+  const reactIndexPath = path.join(FRONTEND_REACT_DIST_DIR, "index.html");
   if (fs.existsSync(reactIndexPath)) {
     return res.sendFile(reactIndexPath);
   }
-  if (fallbackHtmlPath && fs.existsSync(fallbackHtmlPath)) {
-    return res.sendFile(fallbackHtmlPath);
-  }
   return res.status(503).send(
-    "React frontend build not found. Run 'npm run build' inside the frontend/ directory."
+    "React frontend build not found. Run 'npm run build' from the root or 'frontend/react/' directory."
   );
 }
 
-// Page groups for server-side access control
+// Non-React HTML page groups for server-side access control
 const publicHtmlPages = new Set([
   "index.html",
-  "login.html",
-  "signup.html",
   "verify-email.html",
   "forgot-password.html",
   "reset-password.html"
@@ -188,11 +188,9 @@ const publicHtmlPages = new Set([
 const protectedHtmlPages = new Set([
   "dashboard.html",
   "library.html",
-  "notes.html",
   "folder.html",
   "folder-notes.html",
-  "folder-resources.html",
-  "flashcards.html"
+  "folder-resources.html"
 ]);
 
 // Helper to set strict no-cache headers to prevent browser bfcache and history back navigation leaks
@@ -225,33 +223,33 @@ function redirectIfAuthenticated(req, res, next) {
 
 // Public landing page & root (redirects to /dashboard.html if already logged in)
 app.get(["/", "/index", "/index.html"], redirectIfAuthenticated, (req, res) => {
-  res.sendFile(path.join(PROJECT_ROOT, "index.html"));
+  res.sendFile(path.join(FRONTEND_HTML_DIR, "index.html"));
 });
 
 // Public login page (React SPA, redirects to /dashboard.html if already logged in)
 app.get(["/login", "/login.html"], redirectIfAuthenticated, (req, res) => {
-  return sendReactApp(res, path.join(PROJECT_ROOT, "login.html"));
+  return sendReactApp(res);
 });
 
 // Public signup page (React SPA, redirects to /dashboard.html if already logged in)
 app.get(["/signup", "/signup.html"], redirectIfAuthenticated, (req, res) => {
-  return sendReactApp(res, path.join(PROJECT_ROOT, "signup.html"));
+  return sendReactApp(res);
 });
 
 // Public email verification page (redirects to /dashboard.html if already logged in)
 app.get(["/verify-email", "/verify-email.html"], redirectIfAuthenticated, (req, res) => {
-  res.sendFile(path.join(PROJECT_ROOT, "verify-email.html"));
+  res.sendFile(path.join(FRONTEND_HTML_DIR, "verify-email.html"));
 });
 
 // Public forgot password page (redirects to /dashboard.html if already logged in)
 app.get(["/forgot-password", "/forgot-password.html"], redirectIfAuthenticated, (req, res) => {
-  res.sendFile(path.join(PROJECT_ROOT, "forgot-password.html"));
+  res.sendFile(path.join(FRONTEND_HTML_DIR, "forgot-password.html"));
 });
 
 // Public reset password page (always accessible so reset email links work)
 app.get(["/reset-password", "/reset-password.html"], (req, res) => {
   setNoCacheHeaders(res);
-  res.sendFile(path.join(PROJECT_ROOT, "reset-password.html"));
+  res.sendFile(path.join(FRONTEND_HTML_DIR, "reset-password.html"));
 });
 
 // Server-side protected React SPA routes (Notes & Flashcards)
@@ -284,11 +282,11 @@ app.get(
     if (!filename.endsWith(".html")) {
       filename += ".html";
     }
-    res.sendFile(path.join(PROJECT_ROOT, filename));
+    res.sendFile(path.join(FRONTEND_HTML_DIR, filename));
   }
 );
 
-// Catch-all for any other static HTML requests in root
+// Catch-all for any other static HTML requests in frontend/html
 app.get("/:page", (req, res, next) => {
   const page = req.params.page;
   const normalized = page.endsWith(".html") ? page : `${page}.html`;
@@ -298,7 +296,7 @@ app.get("/:page", (req, res, next) => {
     if (req.session && req.session.user) {
       return res.redirect("/dashboard.html");
     }
-    return res.sendFile(path.join(PROJECT_ROOT, normalized));
+    return res.sendFile(path.join(FRONTEND_HTML_DIR, normalized));
   }
 
   if (protectedHtmlPages.has(normalized)) {
@@ -306,7 +304,7 @@ app.get("/:page", (req, res, next) => {
     if (!req.session || !req.session.user) {
       return res.redirect("/login.html");
     }
-    return res.sendFile(path.join(PROJECT_ROOT, normalized));
+    return res.sendFile(path.join(FRONTEND_HTML_DIR, normalized));
   }
 
   next();

@@ -16,15 +16,15 @@
  */
 
 const path = require("path");
-require("dotenv").config({ path: path.join(__dirname, ".env") });
+require("dotenv").config({ path: path.join(__dirname, "../.env") });
 const mongoose = require("mongoose");
 const fs = require("fs");
-const Folder = require("./models/Folder");
-const Resource = require("./models/Resource");
-const Note = require("./models/Note");
-const Conversation = require("./models/Conversation");
-const folderRoutes = require("./routes/folders");
-const { requireApiAuth } = require("./middleware/auth");
+const Folder = require("../models/Folder");
+const Resource = require("../models/Resource");
+const Note = require("../models/Note");
+const Conversation = require("../models/Conversation");
+const folderRoutes = require("../routes/folders");
+const { requireApiAuth } = require("../middleware/auth");
 
 /**
  * In-memory Express router dispatch helper.
@@ -525,7 +525,7 @@ async function runTestSuite() {
       // ----------------------------------------------------
       console.log("\n  [Phase 5 Cascade] Verifying Folder Deletion Cascade, Note Preservation & Resource/Chat Cleanup...");
 
-      const uploadDir = folderRoutes.UPLOAD_DIR || path.resolve(__dirname, "uploads/resources");
+      const uploadDir = folderRoutes.UPLOAD_DIR || path.resolve(__dirname, "../uploads/resources");
       if (!fs.existsSync(uploadDir)) {
         fs.mkdirSync(uploadDir, { recursive: true });
       }
