@@ -73,38 +73,30 @@ StudyOS follows a **modular Model-Route-Service architecture** separating presen
 Here is the role of every key file in the repository:
 
 ### Root Directory
-| File | Role & Implementation |
+| File / Directory | Role & Implementation |
 | :--- | :--- |
+| `package.json` | Root workspace scripts (`install:all`, `build`, `start`, `dev:backend`, `dev:frontend`, `test:*`). |
 | `server.js` | Root bootstrap entry point that delegates directly to `backend/server.js`. |
+| `backend/` | Express.js server, API routes, Mongoose models, services, and `tests/`. |
+| `frontend/` | Modular client layer cleanly split into `html/`, `js/`, and `react/`. |
+| `README.md` | Master architectural and technical manual for StudyOS. |
+| `.gitignore` | Prevents uploading environment files, node modules, build outputs (`dist/`), and uploads. |
+
+---
+
+### Frontend Architecture (`frontend/`)
+#### 1. Classic HTML Pages (`frontend/html/`)
+| Page | Purpose |
+| :--- | :--- |
 | `index.html` | Public landing page welcoming students; redirects authenticated users to `/dashboard.html`. |
 | `dashboard.html` | Server-protected dashboard presenting quick access to subjects, recent notes, and folder links. |
 | `library.html` | Server-protected subject/folder manager featuring modal dialogs for create, rename, and cascade delete. |
-| `folder.html` | Unified folder hub displaying notes, resources, flashcards generation, and AI study conversations. |
+| `folder.html` | Unified folder hub displaying notes, resources, flashcard generation, and AI study conversations. |
 | `folder-notes.html` | Filtered note management view focused on a single subject folder. |
-| `folder-resources.html`| Resource library for a folder with drag-and-drop file upload, inline previews, and downloads. |
-| `verify-email.html` / `forgot-password.html` / `reset-password.html` | Public email OTP verification and password reset pages. |
-| `frontend/` | Modular **React + Vite** workspace powering `/login`, `/signup`, `/notes`, and `/flashcards` (built into `frontend/dist` and served under `/react-app`). |
-| `README.md` | Master architectural and technical manual for StudyOS. |
-| `.gitignore` | Prevents uploading environment files, node modules, and system artifacts to git. |
+| `folder-resources.html` | Resource library for a folder with drag-and-drop file upload, inline previews, and downloads. |
+| `verify-email.html`, `forgot-password.html`, `reset-password.html` | Public email OTP verification and password reset pages. |
 
----
-
-### React Frontend (`frontend/src/`)
-| Directory / File | Responsibility & Implementation |
-| :--- | :--- |
-| `pages/` (`Login.jsx`, `Signup.jsx`, `Notes.jsx`, `Flashcards.jsx`) | The four migrated React pages rendered by `App.jsx` using React Router (`BrowserRouter`). |
-| `components/auth/` | Shared authentication split layout (`AuthLayout.jsx`) and password input + strength bar (`PasswordField.jsx`). |
-| `components/layout/` | Consistent StudyOS `Sidebar.jsx` (`280px`), `AppHeader.jsx`, and top-right `HeaderUserProfile.jsx` dropdown. |
-| `components/common/` | Reusable UI primitives such as `ConfirmDialog.jsx`. |
-| `components/notes/` | Modular Notes editor workspace: `NotesLayout`, `NotesSidebar`, `NotesList`, `NoteCard`, `CreateNoteButton`, `NotesToolbar`, `NotesEditor`, `NotesAIAssistant`, and `NotesModals`. |
-| `components/flashcards/` | Flashcard library & 3D study mode components: `DeckCard`, `CreateDeckModal`, `EditDeckModal`, and `FlashcardStudyView`. |
-| `services/` | Fetch API wrappers (`api.js`, `authService.js`, `notesService.js`, `flashcardService.js`) preserving `same-origin` session cookies. |
-| `context/` & `hooks/` | `AuthContext.jsx` and `useAuth.js` for session state synchronization. |
-| `styles/` & `utils/` | Design tokens (`variables.css`), Tailwind styles & 3D flip utilities (`global.css`), `formatters.js`, `sanitize.js`, and `themes.js`. |
-
----
-
-### Client-Side JavaScript (`js/`)
+#### 2. Classic JavaScript (`frontend/js/`)
 | File | Responsibility & Implementation |
 | :--- | :--- |
 | `auth.js` | Enforces client-side session checks, intercepts browser back/forward cache (bfcache) navigation via `pageshow`, and manages user sign-out. |
@@ -114,7 +106,21 @@ Here is the role of every key file in the repository:
 | `notes-service.js` | Data client for notes used by `folder-notes.html` & `folder.html`: CRUD API calls, folder assignment, and localStorage migration. |
 | `resources-service.js`| Data client for files: Client-side size & MIME verification, `FormData` multipart uploads, preview/download stream triggers. |
 | `chat-service.js` | Data client for folder conversations: Fetching conversation history, posting user messages, attaching context, and flashcard deck generation. |
-| `dashboard.js`, `library.js`, `folder.js`, `folder-notes.js`, `folder-resources.js` | Page controllers for the remaining non-React HTML views. |
+| `dashboard.js`, `library.js`, `folder.js`, `folder-notes.js`, `folder-resources.js` | Page controllers for the non-React HTML views. |
+
+#### 3. React + Vite SPA (`frontend/react/src/`)
+Built into `frontend/react/dist` and served by Express at `/react-app`:
+| Directory / File | Responsibility & Implementation |
+| :--- | :--- |
+| `pages/` (`Login.jsx`, `Signup.jsx`, `Notes.jsx`, `Flashcards.jsx`) | The four migrated React pages rendered by `App.jsx` using React Router (`BrowserRouter`). |
+| `components/auth/` | Shared authentication split layout (`AuthLayout.jsx`) and password input + strength bar (`PasswordField.jsx`). |
+| `components/layout/` | Consistent StudyOS `Sidebar.jsx` (`280px` expanding to `320px` on hover), `AppHeader.jsx`, and top-right `HeaderUserProfile.jsx`. |
+| `components/common/` | Reusable UI primitives such as `ConfirmDialog.jsx`. |
+| `components/notes/` | Modular Notes editor workspace: `NotesLayout`, `NotesSidebar`, `NotesList`, `NoteCard`, `CreateNoteButton`, `NotesToolbar`, `NotesEditor`, `NotesAIAssistant`, and `NotesModals`. |
+| `components/flashcards/` | Flashcard library & 3D study mode components: `DeckCard`, `CreateDeckModal`, `EditDeckModal`, and `FlashcardStudyView`. |
+| `services/` | Fetch API wrappers (`api.js`, `authService.js`, `notesService.js`, `flashcardService.js`) preserving `same-origin` session cookies. |
+| `context/` & `hooks/` | `AuthContext.jsx` and `useAuth.js` for session state synchronization. |
+| `styles/` & `utils/` | Design tokens (`variables.css`), Tailwind styles & 3D flip utilities (`global.css`), `formatters.js`, `sanitize.js`, and `themes.js`. |
 
 ---
 
@@ -372,13 +378,13 @@ StudyOS includes a complete suite of automated test scripts and database managem
 
 | Command | Suite / Script | What It Tests |
 | :--- | :--- | :--- |
-| `npm test` | `test-full-auth.js` | 16-point auth verification: Bcrypt hashing, sessions, cookie flags, route protection, bfcache headers. |
-| `npm run test:folders` | `test-folders.js` | Folder CRUD operations, title validation, owner isolation, and query indexing. |
-| `npm run test:resources` | `test-resources.js` | Multer file uploads, MIME validation, 25MB cap, binary preview, and safe unlinking. |
-| `npm run test:notes` | `test-notes.js` | Note creation, editing, folder tagging, 15MB limit enforcement, and localStorage batch migration. |
-| `npm run test:flashcards` | `test-flashcards.js` | Flashcard auth guards, deck/card validation, generator service, and study progress calculation. |
-| `npm run test:chat` | `test-chat.js` | Conversation lifecycle, context attachment validation, message appending, and auto-titling. |
-| `npm run test:phase5` | `test-phase5.js` | System integrity: Multi-tenant folder deletion cascade, note preservation, and orphan scanning. |
+| `npm test` | `tests/test-full-auth.js` | 16-point auth verification: Bcrypt hashing, sessions, cookie flags, route protection, bfcache headers. |
+| `npm run test:folders` | `tests/test-folders.js` | Folder CRUD operations, title validation, owner isolation, and query indexing. |
+| `npm run test:resources` | `tests/test-resources.js` | Multer file uploads, MIME validation, 25MB cap, binary preview, and safe unlinking. |
+| `npm run test:notes` | `tests/test-notes.js` | Note creation, editing, folder tagging, 15MB limit enforcement, and localStorage batch migration. |
+| `npm run test:flashcards` | `tests/test-flashcards.js` | Flashcard auth guards, deck/card validation, generator service, and study progress calculation. |
+| `npm run test:chat` | `tests/test-chat.js` | Conversation lifecycle, context attachment validation, message appending, and auto-titling. |
+| `npm run test:phase5` | `tests/test-phase5.js` | System integrity: Multi-tenant folder deletion cascade, note preservation, and orphan scanning. |
 | `npm run check-db` | `check-db.js` | Inspects live Atlas database: prints formatted table of users, password hashes, and active sessions. |
 | `npm run cleanup:orphans`| `scripts/cleanup-orphans.js` | Cross-checks disk files against MongoDB `storageFilename` records. Add `--delete` to remove orphaned files. |
 
@@ -411,34 +417,25 @@ APP_ORIGIN=http://localhost:3000
 ```
 
 ### 3. Install Dependencies & Build Frontend
-Install backend dependencies:
+From the project root:
 ```powershell
-cd backend
-npm install
-```
-
-Install frontend dependencies and build the React production bundle (`frontend/dist`):
-```powershell
-cd ../frontend
-npm install
+npm run install:all
 npm run build
 ```
 
 ### 4. Start the Application
-From `backend/`:
+Start Express serving APIs, classic HTML/JS, and the built React SPA (`frontend/react/dist`):
 ```powershell
-node server.js
+npm start
 ```
 
 Or run backend watch mode + Vite React dev server in parallel terminals:
 ```powershell
 # Terminal 1 (Express backend)
-cd backend
-npm run dev
+npm run dev:backend
 
 # Terminal 2 (Vite dev server with proxy for Express APIs & HTML pages)
-cd frontend
-npm run dev
+npm run dev:frontend
 ```
 
-Open your browser to **[http://localhost:3000](http://localhost:3000)** (production Express serving `frontend/dist`) or **[http://localhost:5173](http://localhost:5173)** (Vite dev mode).
+Open your browser to **[http://localhost:3000](http://localhost:3000)** (production Express serving `frontend/react/dist`) or **[http://localhost:5173](http://localhost:5173)** (Vite dev mode).

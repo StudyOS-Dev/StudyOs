@@ -12,14 +12,14 @@
 
 process.env.NODE_ENV = "test";
 const path = require("path");
-require("dotenv").config({ path: path.join(__dirname, ".env") });
+require("dotenv").config({ path: path.join(__dirname, "../.env") });
 process.env.NODE_ENV = "test";
 const mongoose = require("mongoose");
-const FlashcardDeck = require("./models/FlashcardDeck");
-const Folder = require("./models/Folder");
-const Conversation = require("./models/Conversation");
-const flashcardRoutes = require("./routes/flashcards");
-const { generateFlashcardDeckPayload, extractRequestedCount } = require("./services/flashcardGenerator");
+const FlashcardDeck = require("../models/FlashcardDeck");
+const Folder = require("../models/Folder");
+const Conversation = require("../models/Conversation");
+const flashcardRoutes = require("../routes/flashcards");
+const { generateFlashcardDeckPayload, extractRequestedCount } = require("../services/flashcardGenerator");
 
 function dispatch(router, { method = "GET", url = "/", body = {}, params = {}, query = {}, session = undefined, headers = {} }) {
   return new Promise((resolve, reject) => {

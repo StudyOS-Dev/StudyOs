@@ -10,16 +10,16 @@
 process.env.NODE_ENV = "test";
 const path = require("path");
 const fs = require("fs");
-require("dotenv").config({ path: path.join(__dirname, ".env") });
+require("dotenv").config({ path: path.join(__dirname, "../.env") });
 process.env.NODE_ENV = "test";
 
 const mongoose = require("mongoose");
-const Folder = require("./models/Folder");
-const Resource = require("./models/Resource");
-const Note = require("./models/Note");
-const Conversation = require("./models/Conversation");
-const folderRoutes = require("./routes/folders");
-const { scanAndCleanupOrphans, formatBytes } = require("./scripts/cleanup-orphans");
+const Folder = require("../models/Folder");
+const Resource = require("../models/Resource");
+const Note = require("../models/Note");
+const Conversation = require("../models/Conversation");
+const folderRoutes = require("../routes/folders");
+const { scanAndCleanupOrphans, formatBytes } = require("../scripts/cleanup-orphans");
 
 let totalTests = 0;
 let passedTests = 0;
@@ -92,7 +92,7 @@ async function runTestSuite() {
   console.log("     Connected successfully to isolated test database.");
 
   // Create isolated temp upload dir for testing
-  const tempTestUploadDir = path.resolve(__dirname, `uploads/test-phase5-${Date.now()}`);
+  const tempTestUploadDir = path.resolve(__dirname, `../uploads/test-phase5-${Date.now()}`);
   if (!fs.existsSync(tempTestUploadDir)) {
     fs.mkdirSync(tempTestUploadDir, { recursive: true });
   }
@@ -246,7 +246,7 @@ async function runTestSuite() {
     const folderA = await Folder.create({ name: "User A Anatomy", owner: userAId });
     const folderB = await Folder.create({ name: "User B Physics", owner: userBId });
 
-    const uploadBase = folderRoutes.UPLOAD_DIR || path.resolve(__dirname, "uploads/resources");
+    const uploadBase = folderRoutes.UPLOAD_DIR || path.resolve(__dirname, "../uploads/resources");
     if (!fs.existsSync(uploadBase)) fs.mkdirSync(uploadBase, { recursive: true });
 
     // User A resources & disk files

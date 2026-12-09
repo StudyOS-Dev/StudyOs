@@ -1,0 +1,19 @@
+{
+  "name": "studyos",
+  "version": "1.0.0",
+  "private": true,
+  "description": "StudyOS — Modular Express, MongoDB Atlas, Classic HTML/JS, and React/Vite Study Suite",
+  "main": "server.js",
+  "scripts": {
+    "install:all": "npm --prefix backend install && npm --prefix frontend/react install",
+    "build": "npm --prefix frontend/react run build",
+    "start": "node backend/server.js",
+    "dev:backend": "npm --prefix backend run dev",
+    "dev:frontend": "npm --prefix frontend/react run dev",
+    "test:flashcards": "npm --prefix backend run test:flashcards",
+    "test:notes": "npm --prefix backend run test:notes",
+    "test:folders": "npm --prefix backend run test:folders",
+    "test:chat": "npm --prefix backend run test:chat",
+    "test:resources": "npm --prefix backend run test:resources"
+  }
+}

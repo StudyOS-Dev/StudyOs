@@ -1,4 +1,5 @@
-require("dotenv").config();
+const path = require("path");
+require("dotenv").config({ path: path.join(__dirname, "../.env") });
 const mongoose = require("mongoose");
 
 async function runTests() {
@@ -12,7 +13,7 @@ async function runTests() {
   console.log("  PASS: MongoDB Atlas connected to database:", mongoose.connection.name);
 
   // Clean up any test user if exists
-  const User = require("./models/User");
+  const User = require("../models/User");
   const testEmail = "test_studyos_" + Date.now() + "@example.com";
   const testUsername = "tester_" + Math.floor(Math.random() * 10000);
   const testPassword = "Password123@!";
@@ -20,7 +21,7 @@ async function runTests() {
   // 2. Start server on an ephemeral port for testing
   console.log("\n[Test 2] Starting Express Application...");
   process.env.PORT = "3099";
-  const server = require("./server");
+  const server = require("../server");
   await new Promise((r) => setTimeout(r, 1500));
 
   const BASE_URL = "http://localhost:3099";
