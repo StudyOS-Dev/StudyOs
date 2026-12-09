@@ -1,0 +1,18 @@
+:root {
+  color-scheme: dark;
+  --studyos-bg: #0b1326;
+  --studyos-surface: #0b1326;
+  --studyos-surface-low: #131b2e;
+  --studyos-surface-container: #171f33;
+  --studyos-surface-high: #222a3d;
+  --studyos-surface-variant: #2d3449;
+  --studyos-primary: #b8c3ff;
+  --studyos-primary-container: #2e5bff;
+  --studyos-on-surface: #dae2fd;
+  --studyos-on-surface-variant: #c4c5d9;
+  --studyos-outline: #8e90a2;
+  --studyos-outline-variant: #434656;
+  --studyos-error: #ffb4ab;
+  --studyos-sidebar-width: 280px;
+  --studyos-header-height: 64px;
+}

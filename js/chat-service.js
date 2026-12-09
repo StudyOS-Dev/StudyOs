@@ -483,17 +483,6 @@
             }
         }
 
-        if (lower.includes('quiz') || lower.includes('practice') || lower.includes('question')) {
-            return `${contextHeader}` +
-                `Here is a practice recall question on **${folderName}**${hasContext ? ' based on your selected materials' : ''}:\n\n` +
-                `${extractedExcerpts}` +
-                `**Question:** Which core principle is most fundamental when structuring solutions in ${folderName}?\n` +
-                `• A) Maximizing complexity before testing\n` +
-                `• B) Clear separation of concerns and step-by-step verification\n` +
-                `• C) Relying on unverified assumptions\n\n` +
-                `*Correct Answer: B. Breaking problems into modular components ensures maintainability and predictable outcomes.*`;
-        }
-
         if (lower.includes('flashcard') || lower.includes('term') || lower.includes('concept')) {
             return `${contextHeader}` +
                 `Here are key study concepts for **${folderName}**${hasContext ? ' highlighted in your context' : ''}:\n\n` +
@@ -518,7 +507,7 @@
             `"${query}"\n\n` +
             `• **Context:** In this workspace, concepts build progressively from core definitions to practical application.\n` +
             `• **Study Tip:** Review your uploaded folder resources and notes to reinforce these principles.\n` +
-            `• Would you like me to generate a practice quiz or summarize your recent study items next?`;
+            `• Would you like me to generate flashcards or summarize your recent study items next?`;
     }
 
     // Expose public API

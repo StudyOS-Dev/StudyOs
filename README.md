@@ -1,6 +1,6 @@
 # StudyOS 🎓 — Complete Architecture & Technical Documentation
 
-StudyOS is a minimalist, distraction-free operating system and study suite designed for students. It combines **Subject Workspaces**, **Smart Notes**, **Resource & File Management**, and **AI-Assisted Study Chats**, backed by a production-grade **Node.js / Express** backend, **MongoDB Atlas** database, and secure session management.
+StudyOS is a minimalist, distraction-free operating system and study suite designed for students. It combines **Subject Workspaces**, **Smart Notes**, **Interactive AI Flashcards**, **Resource & File Management**, and **AI-Assisted Study Chats**, backed by a production-grade **Node.js / Express** backend, **MongoDB Atlas** database, session-based authentication, and a modular **React + Vite** frontend for core interactive views.
 
 ---
 
@@ -29,8 +29,9 @@ StudyOS follows a **modular Model-Route-Service architecture** separating presen
 ```
 ┌────────────────────────────────────────────────────────────────────────┐
 │                        STUDYOS CLIENT LAYER                            │
-│  HTML Pages: index, login, signup, dashboard, library, folder, notes   │
-│  JS Services: auth.js, notes-service.js, resources-service.js, chat.js │
+│  React + Vite SPA (/react-app): Login, Signup, Notes, Flashcards       │
+│  HTML Pages: index, dashboard, library, folder, folder-notes/resources │
+│  Shared JS: auth.js, header-profile.js, notes/resources/chat services  │
 └───────────────────────────────────┬────────────────────────────────────┘
                                     │ HTTP Requests (Fetch API + Session Cookie)
                                     ▼
@@ -52,15 +53,16 @@ StudyOS follows a **modular Model-Route-Service architecture** separating presen
        │                      │                              │
        ▼                      ▼                              ▼
 ┌──────────────┐      ┌────────────────┐          ┌──────────────────────┐
-│  Notes API   │      │   Chat API     │          │  Physical Disk       │
-│  /api/notes  │      │  /api/conversations       │  uploads/resources/  │
-└──────┬───────┘      └───────┬────────┘          └──────────────────────┘
-       │                      │
+│Notes & Flash │      │   Chat API     │          │  Physical Disk       │
+│/api/notes    │      │/api/conversations│         │  uploads/resources/  │
+│/api/flashcards│     └───────┬────────┘          └──────────────────────┘
+└──────┬───────┘              │
        └──────────────┬───────┘
                       ▼
 ┌────────────────────────────────────────────────────────────────────────┐
 │                        MONGODB ATLAS DATABASE                          │
-│  Collections: users, folders, notes, resources, conversations, sessions│
+│  Collections: users, folders, notes, flashcarddecks, resources,        │
+│               conversations, sessions                                  │
 └────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -75,16 +77,30 @@ Here is the role of every key file in the repository:
 | :--- | :--- |
 | `server.js` | Root bootstrap entry point that delegates directly to `backend/server.js`. |
 | `index.html` | Public landing page welcoming students; redirects authenticated users to `/dashboard.html`. |
-| `login.html` | Login interface accepting username or email and password, with visibility toggle and error displays. |
-| `signup.html` | Account registration interface with real-time password strength and pattern validation. |
-| `dashboard.html` | Server-protected dashboard presenting quick access to subjects, recent notes, and study statistics. |
+| `dashboard.html` | Server-protected dashboard presenting quick access to subjects, recent notes, and folder links. |
 | `library.html` | Server-protected subject/folder manager featuring modal dialogs for create, rename, and cascade delete. |
-| `folder.html` | Unified folder hub displaying notes, resources, and AI study conversations in a tabbed workspace. |
+| `folder.html` | Unified folder hub displaying notes, resources, flashcards generation, and AI study conversations. |
 | `folder-notes.html` | Filtered note management view focused on a single subject folder. |
 | `folder-resources.html`| Resource library for a folder with drag-and-drop file upload, inline previews, and downloads. |
-| `notes.html` | Standalone full-screen Smart Notes editor with rich formatting, folder assigning, and image pasting. |
+| `verify-email.html` / `forgot-password.html` / `reset-password.html` | Public email OTP verification and password reset pages. |
+| `frontend/` | Modular **React + Vite** workspace powering `/login`, `/signup`, `/notes`, and `/flashcards` (built into `frontend/dist` and served under `/react-app`). |
 | `README.md` | Master architectural and technical manual for StudyOS. |
 | `.gitignore` | Prevents uploading environment files, node modules, and system artifacts to git. |
+
+---
+
+### React Frontend (`frontend/src/`)
+| Directory / File | Responsibility & Implementation |
+| :--- | :--- |
+| `pages/` (`Login.jsx`, `Signup.jsx`, `Notes.jsx`, `Flashcards.jsx`) | The four migrated React pages rendered by `App.jsx` using React Router (`BrowserRouter`). |
+| `components/auth/` | Shared authentication split layout (`AuthLayout.jsx`) and password input + strength bar (`PasswordField.jsx`). |
+| `components/layout/` | Consistent StudyOS `Sidebar.jsx` (`280px`), `AppHeader.jsx`, and top-right `HeaderUserProfile.jsx` dropdown. |
+| `components/common/` | Reusable UI primitives such as `ConfirmDialog.jsx`. |
+| `components/notes/` | Modular Notes editor workspace: `NotesLayout`, `NotesSidebar`, `NotesList`, `NoteCard`, `CreateNoteButton`, `NotesToolbar`, `NotesEditor`, `NotesAIAssistant`, and `NotesModals`. |
+| `components/flashcards/` | Flashcard library & 3D study mode components: `DeckCard`, `CreateDeckModal`, `EditDeckModal`, and `FlashcardStudyView`. |
+| `services/` | Fetch API wrappers (`api.js`, `authService.js`, `notesService.js`, `flashcardService.js`) preserving `same-origin` session cookies. |
+| `context/` & `hooks/` | `AuthContext.jsx` and `useAuth.js` for session state synchronization. |
+| `styles/` & `utils/` | Design tokens (`variables.css`), Tailwind styles & 3D flip utilities (`global.css`), `formatters.js`, `sanitize.js`, and `themes.js`. |
 
 ---
 
@@ -92,18 +108,13 @@ Here is the role of every key file in the repository:
 | File | Responsibility & Implementation |
 | :--- | :--- |
 | `auth.js` | Enforces client-side session checks, intercepts browser back/forward cache (bfcache) navigation via `pageshow`, and manages user sign-out. |
-| `login.js` | Captures login form events, sanitizes input, and handles response redirects. |
+| `header-profile.js` | Renders the consistent top-right header user profile badge & account dropdown across non-React HTML pages. |
 | `ui-system.js` | Global UI utilities: Toast alerts, confirmation/warning modal windows, dynamic theme application. |
 | `folder-nav.js` | Manages folder switching menus, breadcrumb rendering, and folder link generation across views. |
-| `notes-service.js` | Data client for notes: CRUD API calls, folder assignment, auto-saving synchronization, and localStorage batch migration. |
+| `notes-service.js` | Data client for notes used by `folder-notes.html` & `folder.html`: CRUD API calls, folder assignment, and localStorage migration. |
 | `resources-service.js`| Data client for files: Client-side size & MIME verification, `FormData` multipart uploads, preview/download stream triggers. |
-| `chat-service.js` | Data client for folder conversations: Fetching conversation history, posting user messages, attaching notes/resources as context. |
-| `dashboard.js` | Populates student dashboard with active subjects, recent notes, and folder links. |
-| `library.js` | Controls Subject cards, handles creation modals, rename prompts, and triggers folder deletion cascades. |
-| `notes.js` | Full-featured WYSIWYG note editor, debounce saving, image paste handling, and unfiled/folder categorization. |
-| `folder.js` | Orchestrates the AI Chat interface: Context attachment selection modal, dynamic message stream, and auto-titling logic. |
-| `folder-notes.js` | Subject-specific note listings, search filtering, and quick note generation. |
-| `folder-resources.js` | Drag-and-drop upload zone, file type badge renderers, embedded preview modal (PDF/images/text), and download handlers. |
+| `chat-service.js` | Data client for folder conversations: Fetching conversation history, posting user messages, attaching context, and flashcard deck generation. |
+| `dashboard.js`, `library.js`, `folder.js`, `folder-notes.js`, `folder-resources.js` | Page controllers for the remaining non-React HTML views. |
 
 ---
 
@@ -126,6 +137,7 @@ Here is the role of every key file in the repository:
 | `User.js` | Stores user credentials (`name`, `email`, `username`, `password`). Includes Mongoose `pre("save")` hook that automatically salts and hashes passwords using `bcryptjs` (cost factor 10), and a `comparePassword()` method. |
 | `Folder.js` | Represents subject folders (`name`, `owner` referencing `User`, `lastAccessedAt`). Compound indexes: `{ owner: 1, createdAt: -1 }` and `{ owner: 1, lastAccessedAt: -1 }`. |
 | `Note.js` | Represents notes (`_id` custom prefix `note_<uuid>`, `title`, `content` HTML up to 15MB, `folder` ref `Folder`, `owner` ref `User`). Compound indexes: `{ owner: 1, folder: 1, updatedAt: -1 }` and `{ owner: 1, updatedAt: -1 }`. |
+| `FlashcardDeck.js` | Stores user flashcard decks (`title`, `subject`, `colorTheme`, optional `folderId` & `conversationId`, embedded `cards` with `question`, `answer`, `status`, `lastReviewedAt`). |
 | `Resource.js` | Stores uploaded file metadata (`name`, `originalName`, `storageFilename` UUID, `mimeType`, `size` <= 25MB, `folder` ref `Folder`, `owner` ref `User`). Compound index: `{ owner: 1, folder: 1, createdAt: -1 }`. |
 | `Conversation.js` | Manages folder study chats. Contains embedded `messages` array (`role`, `content`, `timestamp`, `isSimulated`) and `attachments` array (`type`, `itemId`, `name`, `mimeType`). Compound index: `{ owner: 1, folder: 1, updatedAt: -1 }`. |
 
@@ -135,7 +147,8 @@ Here is the role of every key file in the repository:
 | `auth.js` | Handles `/signup`, `/login`, `/logout`, and `/me`. Includes session regeneration (`req.session.regenerate`) to protect against session fixation. |
 | `folders.js` | CRUD for folders (`POST /`, `GET /`, `GET /:id`, `PATCH /:id`, `DELETE /:id`). Implements multi-entity cascade deletion. |
 | `resources.js` | Multer file ingestion (`POST /folders/:folderId/resources`), metadata inspection (`GET /resources/:id`), binary preview streaming (`GET /resources/:id/preview`), binary downloads (`GET /resources/:id/download`), and file deletion (`DELETE /resources/:id`). |
-| `notes.js` | Notes CRUD (`GET /`, `POST /`, `GET /:id`, `PUT /:id`, `PATCH /:id/folder`, `DELETE /:id`) and batch import (`POST /migrate`). |
+| `notes.js` | Notes CRUD (`GET /`, `POST /`, `GET /:id`, `PUT / PATCH /:id`, `PATCH /:id/folder`, `DELETE /:id`) and batch import (`POST /migrate`). |
+| `flashcards.js` | Flashcards CRUD (`GET /`, `POST /`, `POST /generate`, `GET /:id`, `PUT /:id`, `DELETE /:id`, `PATCH /:id/cards/:cardId/review`). |
 | `chat.js` | Conversation orchestration: creation, history pagination, message appending (`POST /conversations/:id/messages`), auto-titling, and context attachment validation. |
 
 #### Scripts & Utilities (`backend/scripts/`)
@@ -363,6 +376,7 @@ StudyOS includes a complete suite of automated test scripts and database managem
 | `npm run test:folders` | `test-folders.js` | Folder CRUD operations, title validation, owner isolation, and query indexing. |
 | `npm run test:resources` | `test-resources.js` | Multer file uploads, MIME validation, 25MB cap, binary preview, and safe unlinking. |
 | `npm run test:notes` | `test-notes.js` | Note creation, editing, folder tagging, 15MB limit enforcement, and localStorage batch migration. |
+| `npm run test:flashcards` | `test-flashcards.js` | Flashcard auth guards, deck/card validation, generator service, and study progress calculation. |
 | `npm run test:chat` | `test-chat.js` | Conversation lifecycle, context attachment validation, message appending, and auto-titling. |
 | `npm run test:phase5` | `test-phase5.js` | System integrity: Multi-tenant folder deletion cascade, note preservation, and orphan scanning. |
 | `npm run check-db` | `check-db.js` | Inspects live Atlas database: prints formatted table of users, password hashes, and active sessions. |
@@ -396,21 +410,35 @@ SESSION_SECRET=your_super_secret_session_key_here
 APP_ORIGIN=http://localhost:3000
 ```
 
-### 3. Install Dependencies
+### 3. Install Dependencies & Build Frontend
+Install backend dependencies:
 ```powershell
+cd backend
 npm install
 ```
 
+Install frontend dependencies and build the React production bundle (`frontend/dist`):
+```powershell
+cd ../frontend
+npm install
+npm run build
+```
+
 ### 4. Start the Application
-Run in production mode:
+From `backend/`:
 ```powershell
 node server.js
 ```
 
-Or run in development watch mode (auto-reloads on file changes):
+Or run backend watch mode + Vite React dev server in parallel terminals:
 ```powershell
+# Terminal 1 (Express backend)
+cd backend
+npm run dev
+
+# Terminal 2 (Vite dev server with proxy for Express APIs & HTML pages)
+cd frontend
 npm run dev
 ```
 
-Open your browser to:
-👉 **[http://localhost:3000](http://localhost:3000)**
+Open your browser to **[http://localhost:3000](http://localhost:3000)** (production Express serving `frontend/dist`) or **[http://localhost:5173](http://localhost:5173)** (Vite dev mode).

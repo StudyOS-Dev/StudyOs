@@ -1,3 +1,4 @@
+const fs = require("fs");
 const path = require("path");
 require("dotenv").config({ path: path.join(__dirname, ".env") });
 
@@ -16,6 +17,7 @@ const folderRoutes = require("./routes/folders");
 const resourceRoutes = require("./routes/resources");
 const chatRoutes = require("./routes/chat");
 const noteRoutes = require("./routes/notes");
+const flashcardRoutes = require("./routes/flashcards");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -138,6 +140,9 @@ app.use("/api", chatRoutes);
 // Mount notes API
 app.use("/api/notes", noteRoutes);
 
+// Mount flashcards API
+app.use("/api/flashcards", flashcardRoutes);
+
 // Health check endpoint
 app.get("/api/health", (req, res) => {
   res.json({
@@ -151,6 +156,25 @@ app.use("/js", express.static(path.join(PROJECT_ROOT, "js")));
 app.use("/css", express.static(path.join(PROJECT_ROOT, "css")));
 app.use("/images", express.static(path.join(PROJECT_ROOT, "images")));
 app.use("/assets", express.static(path.join(PROJECT_ROOT, "assets")));
+
+// Serve React SPA static assets (built via Vite into frontend/dist)
+// Publicly served so Login and Signup React pages load assets before authentication;
+// protected React routes (/notes, /flashcards) remain guarded by requireAuth below.
+const FRONTEND_DIST_DIR = path.join(PROJECT_ROOT, "frontend", "dist");
+app.use("/react-app", express.static(FRONTEND_DIST_DIR));
+
+function sendReactApp(res, fallbackHtmlPath) {
+  const reactIndexPath = path.join(FRONTEND_DIST_DIR, "index.html");
+  if (fs.existsSync(reactIndexPath)) {
+    return res.sendFile(reactIndexPath);
+  }
+  if (fallbackHtmlPath && fs.existsSync(fallbackHtmlPath)) {
+    return res.sendFile(fallbackHtmlPath);
+  }
+  return res.status(503).send(
+    "React frontend build not found. Run 'npm run build' inside the frontend/ directory."
+  );
+}
 
 // Page groups for server-side access control
 const publicHtmlPages = new Set([
@@ -167,7 +191,8 @@ const protectedHtmlPages = new Set([
   "notes.html",
   "folder.html",
   "folder-notes.html",
-  "folder-resources.html"
+  "folder-resources.html",
+  "flashcards.html"
 ]);
 
 // Helper to set strict no-cache headers to prevent browser bfcache and history back navigation leaks
@@ -203,14 +228,14 @@ app.get(["/", "/index", "/index.html"], redirectIfAuthenticated, (req, res) => {
   res.sendFile(path.join(PROJECT_ROOT, "index.html"));
 });
 
-// Public login page (redirects to /dashboard.html if already logged in)
+// Public login page (React SPA, redirects to /dashboard.html if already logged in)
 app.get(["/login", "/login.html"], redirectIfAuthenticated, (req, res) => {
-  res.sendFile(path.join(PROJECT_ROOT, "login.html"));
+  return sendReactApp(res, path.join(PROJECT_ROOT, "login.html"));
 });
 
-// Public signup page (redirects to /dashboard.html if already logged in)
+// Public signup page (React SPA, redirects to /dashboard.html if already logged in)
 app.get(["/signup", "/signup.html"], redirectIfAuthenticated, (req, res) => {
-  res.sendFile(path.join(PROJECT_ROOT, "signup.html"));
+  return sendReactApp(res, path.join(PROJECT_ROOT, "signup.html"));
 });
 
 // Public email verification page (redirects to /dashboard.html if already logged in)
@@ -229,15 +254,22 @@ app.get(["/reset-password", "/reset-password.html"], (req, res) => {
   res.sendFile(path.join(PROJECT_ROOT, "reset-password.html"));
 });
 
-// Server-side protected pages
+// Server-side protected React SPA routes (Notes & Flashcards)
+app.get(
+  ["/notes", "/notes.html", "/flashcards", "/flashcards.html", "/flashcards/*splat"],
+  requireAuth,
+  (req, res) => {
+    return sendReactApp(res);
+  }
+);
+
+// Server-side protected non-React pages
 app.get(
   [
     "/dashboard",
     "/dashboard.html",
     "/library",
     "/library.html",
-    "/notes",
-    "/notes.html",
     "/folder",
     "/folder.html",
     "/folder-notes",

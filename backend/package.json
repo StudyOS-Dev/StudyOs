@@ -9,6 +9,7 @@
     "test:resources": "node test-resources.js",
     "test:chat": "node test-chat.js",
     "test:notes": "node test-notes.js",
+    "test:flashcards": "node test-flashcards.js",
     "test:phase5": "node test-phase5.js",
     "dev": "node --watch server.js",
     "start": "node server.js",

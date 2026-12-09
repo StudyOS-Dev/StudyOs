@@ -1,0 +1,259 @@
+@import './variables.css';
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+body {
+  font-family: 'Inter', system-ui, sans-serif;
+  background-color: var(--studyos-bg);
+  color: var(--studyos-on-surface);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, h4, .font-display {
+  font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+}
+
+/* Custom sleek scrollbar matching StudyOS */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #2d3449;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #434656;
+}
+
+/* Native <dialog> scroll containment & backdrop styling */
+dialog:modal {
+  overscroll-behavior: contain;
+  margin: auto;
+  max-height: calc(100dvh - 2rem);
+}
+
+dialog::backdrop {
+  background: rgba(6, 14, 32, 0.78);
+  backdrop-filter: blur(8px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+/* Base identity transforms for smooth GPU transitions */
+.deck-card-interactive {
+  translate: 0 0;
+  scale: 1;
+  transition: translate 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    scale 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 220ms ease,
+    border-color 220ms ease;
+}
+
+.deck-card-interactive:hover {
+  translate: 0 -4px;
+}
+
+/* 3D Flashcard Flip Stage */
+.flashcard-scene {
+  perspective: 1600px;
+}
+
+.flashcard-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transition: transform 0.62s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.flashcard-inner.is-flipped {
+  transform: rotateY(180deg);
+}
+
+.flashcard-face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.flashcard-face-back {
+  transform: rotateY(180deg);
+}
+
+/* Rich-text editor styles for Smart Notes */
+.studyos-notes-editor:empty::before {
+  content: 'Start writing your thoughts...';
+  color: #8e90a2;
+  opacity: 0.6;
+  pointer-events: none;
+  display: block;
+}
+
+.studyos-notes-editor p:only-child:empty::before {
+  content: 'Start writing your thoughts...';
+  color: #8e90a2;
+  opacity: 0.6;
+  pointer-events: none;
+  display: block;
+}
+
+.studyos-notes-editor h1 {
+  font-size: 1.875rem;
+  line-height: 2.25rem;
+  font-weight: 700;
+  margin-top: 1.5rem;
+  margin-bottom: 0.75rem;
+  color: #dae2fd;
+}
+
+.studyos-notes-editor h2 {
+  font-size: 1.5rem;
+  line-height: 2rem;
+  font-weight: 600;
+  margin-top: 1.25rem;
+  margin-bottom: 0.5rem;
+  color: #dae2fd;
+}
+
+.studyos-notes-editor h3 {
+  font-size: 1.25rem;
+  line-height: 1.75rem;
+  font-weight: 600;
+  margin-top: 1rem;
+  margin-bottom: 0.5rem;
+  color: #dae2fd;
+}
+
+.studyos-notes-editor p {
+  margin-bottom: 0.75rem;
+  line-height: 1.75;
+}
+
+.studyos-notes-editor ul {
+  list-style-type: disc;
+  margin-left: 1.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.studyos-notes-editor ol {
+  list-style-type: decimal;
+  margin-left: 1.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.studyos-notes-editor li {
+  margin-bottom: 0.35rem;
+  line-height: 1.6;
+}
+
+.studyos-notes-editor blockquote {
+  border-left: 3px solid #2e5bff;
+  padding-left: 1rem;
+  font-style: italic;
+  color: #c4c5d9;
+  margin: 1rem 0;
+  background: rgba(46, 91, 255, 0.05);
+  border-radius: 0 8px 8px 0;
+  padding-top: 0.5rem;
+  padding-bottom: 0.5rem;
+}
+
+.studyos-notes-editor pre,
+.studyos-notes-editor code {
+  font-family: 'Inter', monospace;
+  background: #131b2e;
+  border: 1px solid #434656;
+  border-radius: 6px;
+  padding: 0.2rem 0.4rem;
+  font-size: 0.875rem;
+  color: #b8c3ff;
+}
+
+.studyos-notes-editor pre {
+  padding: 0.75rem 1rem;
+  overflow-x: auto;
+  margin: 1rem 0;
+}
+
+.studyos-notes-editor hr {
+  border: none;
+  border-top: 1px solid #434656;
+  margin: 1.5rem 0;
+}
+
+.studyos-notes-editor img {
+  border-radius: 0.75rem;
+  max-width: 100%;
+  margin: 1rem 0;
+  border: 1px solid rgba(67, 70, 86, 0.3);
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.35);
+}
+
+/* Shimmer border for AI Assistant button */
+@keyframes shimmer {
+  0% {
+    background-position: -200% center;
+  }
+  100% {
+    background-position: 200% center;
+  }
+}
+
+.ai-shimmer-border {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(90deg, transparent, rgba(46, 91, 255, 0.6), transparent);
+  background-size: 200% auto;
+  animation: shimmer 3s linear infinite;
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flashcard-inner {
+    transition: opacity 0.15s ease;
+  }
+  .flashcard-inner.is-flipped {
+    transform: none;
+  }
+  .flashcard-face-front {
+    opacity: 1;
+  }
+  .flashcard-inner.is-flipped .flashcard-face-front {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .flashcard-face-back {
+    transform: none;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .flashcard-inner.is-flipped .flashcard-face-back {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .deck-card-interactive {
+    transition: none;
+  }
+  .deck-card-interactive:hover {
+    translate: 0 0;
+  }
+}
+
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid #b8c3ff;
+  outline-offset: 2px;
+}

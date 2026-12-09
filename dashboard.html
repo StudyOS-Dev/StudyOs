@@ -71,6 +71,7 @@
     </style>
     <script src="js/auth.js"></script>
     <script src="js/ui-system.js"></script>
+    <script src="js/header-profile.js"></script>
     <script src="js/dashboard.js"></script>
     <script id="tailwind-config">
         tailwind.config = {
@@ -199,15 +200,11 @@
                 <span class="font-label-md text-label-md whitespace-nowrap">Library</span>
             </a>
             <a class="text-on-surface-variant hover:text-on-surface hover:bg-surface-variant/50 transition-colors flex items-center gap-4 px-4 py-3 rounded-xl scale-95 active:scale-90 transition-transform duration-200 hover:scale-105 active:scale-95"
-                href="#">
+                href="flashcards.html">
                 <span class="material-symbols-outlined" data-icon="style">style</span>
                 <span class="font-label-md text-label-md whitespace-nowrap">Flashcards</span>
             </a>
-            <a class="text-on-surface-variant hover:text-on-surface hover:bg-surface-variant/50 transition-colors flex items-center gap-4 px-4 py-3 rounded-xl scale-95 active:scale-90 transition-transform duration-200 hover:scale-105 active:scale-95"
-                href="#">
-                <span class="material-symbols-outlined" data-icon="psychology">psychology</span>
-                <span class="font-label-md text-label-md whitespace-nowrap">Exam Engine</span>
-            </a><a class="text-on-surface-variant hover:text-on-surface hover:bg-surface-variant/50 transition-colors flex items-center gap-4 px-4 py-3 rounded-xl scale-95 active:scale-90 transition-transform duration-200 hover:scale-105 active:scale-95" href="notes.html">
+            <a class="text-on-surface-variant hover:text-on-surface hover:bg-surface-variant/50 transition-colors flex items-center gap-4 px-4 py-3 rounded-xl scale-95 active:scale-90 transition-transform duration-200 hover:scale-105 active:scale-95" href="notes.html">
                 <span class="material-symbols-outlined" data-icon="description">description</span>
                 <span class="font-label-md text-label-md whitespace-nowrap">Smart Notes</span>
             </a>
@@ -259,13 +256,8 @@
                 class="text-on-surface-variant hover:bg-primary/10 rounded-full p-2 transition-all focus:ring-2 focus:ring-primary focus:outline-none flex items-center justify-center">
                 <span class="material-symbols-outlined" data-icon="help">help</span>
             </button>
-            <!-- Mini Profile for Top Bar -->
-            <div
-                class="w-8 h-8 rounded-full overflow-hidden border border-outline-variant/50 ml-2 cursor-pointer hover:border-primary transition-colors">
-                <img alt="User avatar" class="object-cover w-full h-full"
-                    data-alt="A professional headshot of a young student, male, with short dark hair, wearing a casual dark blue collared shirt. He has a subtle smile. The lighting is soft and modern, casting a gentle glow on one side of his face. The background is a blurred abstract dark office setting. The overall mood is approachable, intelligent, and focused, fitting for a premium educational platform."
-                    src="https://lh3.googleusercontent.com/aida-public/AB6AXuAxJ2PIRzdI22ydF67WSsnxrpLb--WL1lHakFm__h7lCURML6vamlF1O2Uc5o7QogdZtlajhJ3HyvaYfR7Ip8DD1sga4L_sl8xLlAmGcIs1M9W17p_QTH97v6QZUR17ZxE6D288CdPoPxBX_jkNDbAi09BhJ-owRqoo93m_hwetG0u3hicbXoTsBVn3tXbJTxhcUYvoHeCwLxtB9IXskeormJXhthYxnFaXb3zLMt9A6B8gNyqYsLSf">
-            </div>
+            <!-- User Profile in Top-Right Header -->
+            <div id="header-user-profile" class="ml-1"></div>
         </div>
     </header>
     <!-- Main Content Canvas -->
@@ -463,10 +455,8 @@
                             <div class="flex-1 min-w-0">
                                 <h4
                                     class="font-label-md text-label-md text-on-surface truncate mb-0.5 group-hover:text-primary transition-colors">
-                                    Practice Quiz: Vector Calculus</h4>
-                                <p class="font-body-md text-body-md text-on-surface-variant text-sm truncate">"You
-                                    scored 8/10 on the practice test. Let's review the questions you missed regarding
-                                    line integrals."</p>
+                                    Flashcards Deck: Vector Calculus</h4>
+                                <p class="font-body-md text-body-md text-on-surface-variant text-sm truncate">"Generated 15 active-recall cards covering line integrals, curl, and divergence theorems."</p>
                             </div>
                             <div class="shrink-0 text-right">
                                 <span class="font-code-sm text-code-sm text-on-surface-variant/70 block">Mon, 10:45
