@@ -18,6 +18,8 @@ const resourceRoutes = require("./routes/resources");
 const chatRoutes = require("./routes/chat");
 const noteRoutes = require("./routes/notes");
 const flashcardRoutes = require("./routes/flashcards");
+const extractionRoutes = require("./routes/extractions");
+const { recoverStaleExtractions } = require("./services/extraction");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -142,6 +144,9 @@ app.use("/api/notes", noteRoutes);
 
 // Mount flashcards API
 app.use("/api/flashcards", flashcardRoutes);
+
+// Mount resource & note extraction API
+app.use("/api", extractionRoutes);
 
 // Health check endpoint
 app.get("/api/health", (req, res) => {
@@ -332,6 +337,11 @@ async function startServer() {
       serverSelectionTimeoutMS: 5000
     });
     console.log("✅ MongoDB Atlas connected successfully.");
+
+    // Recover any extraction jobs interrupted during a prior server shutdown
+    recoverStaleExtractions().catch((err) => {
+      console.error("StudyOS Extraction: Recovery failed:", err);
+    });
 
     app.listen(PORT, () => {
       console.log(`✅ StudyOS running at http://localhost:${PORT}`);

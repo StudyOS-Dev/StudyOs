@@ -59,6 +59,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     let previewObjectUrl = null;
     const thumbnailUrls = [];
 
+    // Extraction status tracking & bounded polling
+    const EXTRACTION_POLL_INTERVAL_MS = 3000;
+    const EXTRACTION_MAX_POLLS = 20;
+    const extractionStatusMap = new Map();
+    let extractionPollTimer = null;
+    let extractionPollCount = 0;
+
     // ----------------------------------------------------
     // 2. HELPER UTILITIES
     // ----------------------------------------------------
@@ -143,7 +150,160 @@ document.addEventListener('DOMContentLoaded', async () => {
     // ----------------------------------------------------
     // 3. DATA LOADING & RENDERING
     // ----------------------------------------------------
+    function clearExtractionPolling() {
+        if (extractionPollTimer) {
+            clearTimeout(extractionPollTimer);
+            extractionPollTimer = null;
+        }
+    }
+
+    function hasPendingExtractions() {
+        return allResources.some((res) => {
+            const info = extractionStatusMap.get(res.id);
+            return info && (info.status === 'pending' || info.status === 'processing');
+        });
+    }
+
+    function scheduleExtractionPollIfNeeded() {
+        clearExtractionPolling();
+        if (!folderId || extractionPollCount >= EXTRACTION_MAX_POLLS) return;
+        if (!hasPendingExtractions()) return;
+
+        extractionPollTimer = setTimeout(async () => {
+            extractionPollCount += 1;
+            await fetchExtractionStatuses();
+            updateAllExtractionChips();
+            scheduleExtractionPollIfNeeded();
+        }, EXTRACTION_POLL_INTERVAL_MS);
+    }
+
+    async function fetchExtractionStatuses() {
+        if (!folderId) return;
+        try {
+            const res = await fetch(`/api/folders/${encodeURIComponent(folderId)}/extractions`, {
+                method: 'GET',
+                headers: { 'Accept': 'application/json' },
+                credentials: 'same-origin'
+            });
+            if (!res.ok) return;
+            const data = await res.json();
+            extractionStatusMap.clear();
+            (data.extractions || []).forEach((item) => {
+                if (item.sourceType === 'resource' && item.sourceId) {
+                    extractionStatusMap.set(item.sourceId, item);
+                }
+            });
+        } catch (err) {
+            console.warn('StudyOS: Non-blocking error loading extraction statuses', err);
+        }
+    }
+
+    function renderExtractionChipHtml(resourceId) {
+        const info = extractionStatusMap.get(resourceId);
+        if (!info || !info.status) return '';
+
+        const status = info.status;
+        if (status === 'pending' || status === 'processing') {
+            return `
+                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-primary-container/20 text-primary border border-primary-container/40" title="Extracting text for AI">
+                    <span class="material-symbols-outlined text-[12px] animate-spin">sync</span>
+                    <span>Processing…</span>
+                </span>
+            `;
+        }
+        if (status === 'ready') {
+            return `
+                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-emerald-500/15 text-emerald-300 border border-emerald-500/30" title="${info.chunkCount || 0} chunks ready for AI">
+                    <span class="material-symbols-outlined text-[12px]">auto_awesome</span>
+                    <span>AI-ready</span>
+                </span>
+            `;
+        }
+        if (status === 'low_text') {
+            return `
+                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-amber-500/15 text-amber-300 border border-amber-500/30" title="${escapeHTML(info.statusReason || 'Low extracted text')}">
+                    <span class="material-symbols-outlined text-[12px]">document_scanner</span>
+                    <span>Scanned? low text</span>
+                </span>
+            `;
+        }
+        if (status === 'vision_only') {
+            return `
+                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-sky-500/15 text-sky-300 border border-sky-500/30" title="${escapeHTML(info.statusReason || 'Image file')}">
+                    <span class="material-symbols-outlined text-[12px]">image</span>
+                    <span>Image</span>
+                </span>
+            `;
+        }
+        if (status === 'unsupported') {
+            return `
+                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-surface-container-highest text-on-surface-variant border border-outline-variant/40" title="${escapeHTML(info.statusReason || 'Format not supported')}">
+                    <span class="material-symbols-outlined text-[12px]">block</span>
+                    <span>Not supported</span>
+                </span>
+            `;
+        }
+        if (status === 'failed') {
+            return `
+                <button type="button" class="btn-retry-extraction inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-error-container/30 hover:bg-error-container/50 text-error border border-error/40 transition-colors cursor-pointer" data-resource-id="${escapeHTML(resourceId)}" title="${escapeHTML(info.statusReason || 'Extraction failed. Click to retry.')}">
+                    <span class="material-symbols-outlined text-[12px]">refresh</span>
+                    <span>Failed. Retry</span>
+                </button>
+            `;
+        }
+        return '';
+    }
+
+    async function retryResourceExtraction(resourceId) {
+        if (!resourceId) return;
+        extractionStatusMap.set(resourceId, { sourceType: 'resource', sourceId: resourceId, status: 'pending' });
+        updateAllExtractionChips();
+
+        try {
+            const res = await fetch(`/api/resources/${encodeURIComponent(resourceId)}/extract`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json'
+                },
+                credentials: 'same-origin',
+                body: JSON.stringify({ force: true })
+            });
+            if (res.ok) {
+                const updated = await res.json();
+                extractionStatusMap.set(resourceId, updated);
+            }
+        } catch (err) {
+            console.error('StudyOS: Failed to retry extraction', err);
+        }
+
+        extractionPollCount = 0;
+        updateAllExtractionChips();
+        scheduleExtractionPollIfNeeded();
+    }
+
+    function bindExtractionChipEvents(container) {
+        if (!container) return;
+        const retryBtn = container.querySelector('.btn-retry-extraction');
+        if (retryBtn) {
+            retryBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const resId = retryBtn.getAttribute('data-resource-id');
+                retryResourceExtraction(resId);
+            });
+        }
+    }
+
+    function updateAllExtractionChips() {
+        document.querySelectorAll('.extraction-chip-slot[data-resource-id]').forEach((slot) => {
+            const resId = slot.getAttribute('data-resource-id');
+            slot.innerHTML = renderExtractionChipHtml(resId);
+            bindExtractionChipEvents(slot);
+        });
+    }
+
     async function loadResources() {
+        clearExtractionPolling();
         if (!folderId) {
             resourcesLoading.classList.add('hidden');
             resourcesEmpty.classList.remove('hidden');
@@ -163,7 +323,10 @@ document.addEventListener('DOMContentLoaded', async () => {
             resourcesEmpty.classList.add('hidden');
 
             allResources = await window.ResourcesService.getResourcesByFolder(folderId);
+            await fetchExtractionStatuses();
             renderResources();
+            extractionPollCount = 0;
+            scheduleExtractionPollIfNeeded();
         } catch (err) {
             console.error('StudyOS: Failed to load resources', err);
             showErrorBanner(err.message || 'Failed to access browser storage.');
@@ -302,6 +465,9 @@ document.addEventListener('DOMContentLoaded', async () => {
                         <span>•</span>
                         <span>${uploadTime}</span>
                     </div>
+                    <div class="extraction-chip-slot mt-2 min-h-[20px]" data-resource-id="${escapeHTML(resource.id)}">
+                        ${renderExtractionChipHtml(resource.id)}
+                    </div>
                 </div>
 
                 <!-- Footer Quick Actions -->
@@ -324,8 +490,10 @@ document.addEventListener('DOMContentLoaded', async () => {
         `;
 
         // Card events
+        bindExtractionChipEvents(card.querySelector('.extraction-chip-slot'));
+
         card.addEventListener('click', (e) => {
-            if (e.target.closest('.btn-download') || e.target.closest('.btn-delete')) return;
+            if (e.target.closest('.btn-download') || e.target.closest('.btn-delete') || e.target.closest('.btn-retry-extraction')) return;
             openPreviewModal(resource);
         });
 

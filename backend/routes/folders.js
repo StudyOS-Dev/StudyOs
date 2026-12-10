@@ -9,6 +9,7 @@ const Conversation = require("../models/Conversation");
 const FlashcardDeck = require("../models/FlashcardDeck");
 const { requireApiAuth } = require("../middleware/auth");
 const resourceRoutes = require("./resources");
+const { deleteExtractionsForFolder } = require("../services/extraction");
 
 const router = express.Router();
 
@@ -284,6 +285,13 @@ router.delete("/:id", async (req, res, next) => {
 
     // 6. Delete the Folder document itself
     await Folder.deleteOne({ _id: id, owner: userId });
+
+    // 7. Non-blocking cleanup of folder-scoped extraction docs & chunks
+    try {
+      await deleteExtractionsForFolder(userId, id);
+    } catch (cleanupErr) {
+      console.error("StudyOS Extraction: Failed to clean up folder extractions:", cleanupErr);
+    }
 
     return res.status(200).json({
       message: "Folder deleted successfully.",

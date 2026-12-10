@@ -4,6 +4,7 @@ const Note = require("../models/Note");
 const Folder = require("../models/Folder");
 const Conversation = require("../models/Conversation");
 const { requireApiAuth } = require("../middleware/auth");
+const { deleteExtractionsForNote, updateExtractionFolder } = require("../services/extraction");
 
 const router = express.Router();
 
@@ -288,6 +289,19 @@ router.post("/", async (req, res, next) => {
 
     await note.save();
 
+    if (folderId !== undefined) {
+      try {
+        await updateExtractionFolder({
+          owner: userId,
+          sourceType: "note",
+          sourceId: id,
+          folderId: note.folder
+        });
+      } catch (syncErr) {
+        console.error("StudyOS Extraction: Failed to update note extraction folder:", syncErr);
+      }
+    }
+
     const noteJson = note.toJSON();
     return res.status(201).json({
       ...noteJson,
@@ -351,6 +365,19 @@ router.patch("/:id", async (req, res, next) => {
 
     await note.save();
 
+    if (folderId !== undefined) {
+      try {
+        await updateExtractionFolder({
+          owner: userId,
+          sourceType: "note",
+          sourceId: id,
+          folderId: note.folder
+        });
+      } catch (syncErr) {
+        console.error("StudyOS Extraction: Failed to update note extraction folder:", syncErr);
+      }
+    }
+
     const noteJson = note.toJSON();
     return res.status(200).json({
       ...noteJson,
@@ -384,6 +411,13 @@ router.delete("/:id", async (req, res, next) => {
       { owner: userId },
       { $pull: { attachments: { itemId: id, type: "note" } } }
     );
+
+    // Non-blocking cleanup of extracted text and chunks
+    try {
+      await deleteExtractionsForNote(userId, id);
+    } catch (cleanupErr) {
+      console.error("StudyOS Extraction: Failed to clean up note extraction:", cleanupErr);
+    }
 
     return res.status(200).json({
       success: true,
