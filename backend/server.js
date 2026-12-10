@@ -19,6 +19,7 @@ const chatRoutes = require("./routes/chat");
 const noteRoutes = require("./routes/notes");
 const flashcardRoutes = require("./routes/flashcards");
 const extractionRoutes = require("./routes/extractions");
+const aiRoutes = require("./routes/ai");
 const { recoverStaleExtractions } = require("./services/extraction");
 
 const app = express();
@@ -147,6 +148,9 @@ app.use("/api/flashcards", flashcardRoutes);
 
 // Mount resource & note extraction API
 app.use("/api", extractionRoutes);
+
+// Mount AI utility API
+app.use("/api", aiRoutes);
 
 // Health check endpoint
 app.get("/api/health", (req, res) => {

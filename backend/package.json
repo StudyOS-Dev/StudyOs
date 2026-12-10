@@ -14,6 +14,8 @@
     "dev": "node --watch server.js",
     "start": "node server.js",
     "check-db": "node check-db.js",
+    "check:gemini": "node scripts/check-gemini.js",
+    "diagnose:gemini": "node scripts/check-gemini.js --diagnose",
     "cleanup:orphans": "node scripts/cleanup-orphans.js"
   },
   "keywords": [],
@@ -21,6 +23,7 @@
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
+    "@google/genai": "^3.9.0",
     "bcryptjs": "^3.0.3",
     "connect-mongo": "^6.0.0",
     "dotenv": "^18.0.9",
@@ -36,6 +39,7 @@
     "nodemailer": "^10.6.4",
     "passport": "^0.7.0",
     "passport-google-oauth20": "^2.0.0",
-    "pdfjs-dist": "^6.5.438"
+    "pdfjs-dist": "^6.5.438",
+    "zod": "^4.6.7"
   }
 }

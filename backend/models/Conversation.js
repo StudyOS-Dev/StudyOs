@@ -23,6 +23,42 @@ const messageSchema = new mongoose.Schema(
     isSimulated: {
       type: Boolean,
       default: false
+    },
+    citations: {
+      type: [
+        {
+          id: String,
+          sourceType: { type: String, enum: ["resource", "note"] },
+          sourceId: String,
+          name: String,
+          label: String,
+          chunkIndex: Number
+        }
+      ],
+      default: undefined
+    },
+    notices: {
+      type: [
+        {
+          code: String,
+          name: String,
+          message: String
+        }
+      ],
+      default: undefined
+    },
+    isIncomplete: {
+      type: Boolean,
+      default: undefined
+    },
+    model: {
+      type: String,
+      default: undefined
+    },
+    usage: {
+      promptTokens: Number,
+      outputTokens: Number,
+      totalTokens: Number
     }
   },
   {

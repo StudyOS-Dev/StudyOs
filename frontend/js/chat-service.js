@@ -5,13 +5,12 @@
  * backed by MongoDB Atlas. All operations are authenticated via session cookies
  * and scoped strictly to the authenticated user and folder on the server.
  * 
- * Assistant replies are simulated mock responses, clearly flagged with `isSimulated: true`.
- * 
  * Endpoints:
  * - GET    /api/folders/:folderId/conversations
  * - POST   /api/folders/:folderId/conversations
  * - GET    /api/conversations/:id
  * - POST   /api/conversations/:id/messages
+ * - POST   /api/conversations/:id/respond
  * - PATCH  /api/conversations/:id
  * - DELETE /api/conversations/:id
  */
@@ -78,7 +77,12 @@
             role: m.role,
             content: m.content || '',
             timestamp: m.timestamp || new Date().toISOString(),
-            isSimulated: Boolean(m.isSimulated)
+            isSimulated: Boolean(m.isSimulated),
+            citations: Array.isArray(m.citations) ? m.citations : [],
+            notices: Array.isArray(m.notices) ? m.notices : [],
+            isIncomplete: Boolean(m.isIncomplete),
+            model: m.model || undefined,
+            usage: m.usage || undefined
         };
     }
 
@@ -445,69 +449,206 @@
     }
 
     /**
-     * Generate a simulated mock educational response.
-     * Explicitly marked as simulated; does not call external AI APIs.
-     * When contextPayload is provided, references attached notes and resources.
-     * 
-     * @param {string} query
-     * @param {string} [folderName='this subject']
-     * @param {Object|null} [contextPayload=null]
-     * @returns {Promise<string>}
+     * Send a prompt to the real Gemini AI chat endpoint with SSE streaming
+     * and automatic JSON / HTTP-error fallback.
+     *
+     * @param {string} conversationId
+     * @param {string} message
+     * @param {Object} [callbacks]
+     * @returns {Promise<void>}
      */
-    async function generateMockResponse(query, folderName = 'this subject', contextPayload = null) {
-        const lower = (query || '').toLowerCase();
+    async function respond(conversationId, message, callbacks = {}) {
+        const {
+            onStatus,
+            onMeta,
+            onDelta,
+            onDone,
+            onError,
+            signal
+        } = callbacks;
 
-        // Simulate slight network delay for realism (350ms)
-        await new Promise(r => setTimeout(r, 350));
+        const notifyError = (errPayload) => {
+            if (typeof onError === 'function') {
+                onError(errPayload);
+            }
+        };
 
-        const hasContext = contextPayload && Array.isArray(contextPayload.items) && contextPayload.items.length > 0;
-        let contextHeader = '';
-        let extractedExcerpts = '';
+        const applyDonePayload = (payload) => {
+            const userMessage = payload?.userMessage ? normalizeMessage(payload.userMessage) : null;
+            const assistantMessage = payload?.message ? normalizeMessage(payload.message) : null;
 
-        if (hasContext) {
-            const namesList = contextPayload.items.map(item => `**${item.name}** (${item.type === 'note' ? 'Note' : 'Resource'})`).join(', ');
-            contextHeader = `📎 *Using selected context from ${namesList}:*\n\n`;
-
-            const textItems = contextPayload.items.filter(item => item.content && item.content.trim().length > 0);
-            const binaryItems = contextPayload.items.filter(item => item.content === null);
-
-            if (textItems.length > 0) {
-                // Extract a concise preview snippet from the first text item
-                const firstSnippet = textItems[0].content.trim().replace(/\s+/g, ' ').slice(0, 180);
-                extractedExcerpts = `> "${firstSnippet}${textItems[0].content.length > 180 ? '...' : ''}"\n\n`;
+            const cached = conversationCache.get(conversationId);
+            if (cached) {
+                if (userMessage && !cached.messages.some(m => m.id === userMessage.id)) {
+                    cached.messages.push(userMessage);
+                }
+                if (assistantMessage && !cached.messages.some(m => m.id === assistantMessage.id)) {
+                    cached.messages.push(assistantMessage);
+                }
+                if (payload?.conversation) {
+                    if (payload.conversation.title) cached.title = payload.conversation.title;
+                    if (typeof payload.conversation.messageCount === 'number') {
+                        cached.messageCount = payload.conversation.messageCount;
+                    }
+                }
+                if (assistantMessage) {
+                    cached.updatedAt = assistantMessage.timestamp;
+                }
             }
 
-            if (binaryItems.length > 0) {
-                const binaryNames = binaryItems.map(b => b.name).join(', ');
-                extractedExcerpts += `*(Note: Direct text extraction is not supported for binary file(s): ${binaryNames}. Metadata included as context reference.)*\n\n`;
+            if (typeof onDone === 'function') {
+                onDone({
+                    ...payload,
+                    userMessage,
+                    message: assistantMessage
+                });
+            }
+        };
+
+        let response;
+        try {
+            response = await fetch(`/api/conversations/${encodeURIComponent(conversationId)}/respond`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'text/event-stream, application/json'
+                },
+                credentials: 'same-origin',
+                signal,
+                body: JSON.stringify({ message, stream: true })
+            });
+        } catch (err) {
+            if (err && err.name === 'AbortError') return;
+            notifyError({
+                code: 'NETWORK_ERROR',
+                message: 'Could not reach the StudyOS server. Check your connection and try again.'
+            });
+            return;
+        }
+
+        const contentType = (response.headers.get('content-type') || '').toLowerCase();
+
+        // Fallback when the server responds with JSON (either non-streaming success or HTTP error)
+        if (contentType.includes('application/json') || !response.body) {
+            let payload = {};
+            try {
+                payload = await response.json();
+            } catch (_e) {
+                payload = {};
+            }
+
+            if (!response.ok) {
+                notifyError({
+                    status: response.status,
+                    code: payload.code || 'HTTP_ERROR',
+                    message: payload.message || `Request failed with status ${response.status}.`,
+                    retryAfterSeconds: payload.retryAfterSeconds
+                });
+                return;
+            }
+
+            applyDonePayload(payload);
+            return;
+        }
+
+        if (!response.ok) {
+            notifyError({
+                status: response.status,
+                code: 'HTTP_ERROR',
+                message: `Request failed with status ${response.status}.`
+            });
+            return;
+        }
+
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder('utf-8');
+        let buffer = '';
+        let sawDone = false;
+        let sawError = false;
+        let donePayload = null;
+
+        function dispatchFrame(rawFrame) {
+            const lines = rawFrame.split('\n');
+            let eventName = 'message';
+            const dataLines = [];
+
+            for (const line of lines) {
+                if (!line || line.startsWith(':')) continue;
+                if (line.startsWith('event:')) {
+                    eventName = line.slice(6).trim();
+                } else if (line.startsWith('data:')) {
+                    dataLines.push(line.slice(5).trimStart());
+                }
+            }
+
+            if (dataLines.length === 0) return;
+
+            let parsed;
+            try {
+                parsed = JSON.parse(dataLines.join('\n'));
+            } catch (_err) {
+                return;
+            }
+
+            if (eventName === 'status' && typeof onStatus === 'function') {
+                onStatus(parsed);
+            } else if (eventName === 'meta' && typeof onMeta === 'function') {
+                onMeta(parsed);
+            } else if (eventName === 'delta' && typeof onDelta === 'function') {
+                onDelta(parsed);
+            } else if (eventName === 'done') {
+                sawDone = true;
+                donePayload = parsed;
+            } else if (eventName === 'error') {
+                sawError = true;
+                notifyError(parsed);
             }
         }
 
-        if (lower.includes('flashcard') || lower.includes('term') || lower.includes('concept')) {
-            return `${contextHeader}` +
-                `Here are key study concepts for **${folderName}**${hasContext ? ' highlighted in your context' : ''}:\n\n` +
-                `${extractedExcerpts}` +
-                `1. **Core Abstraction:** Encapsulating fundamental principles into reusable components.\n` +
-                `2. **State Management:** Tracking predictable data flow across workspace actions.\n` +
-                `3. **Verification Loop:** Validating assumptions continuously with automated tests.`;
+        try {
+            while (true) {
+                const { value, done } = await reader.read();
+                if (done) break;
+
+                buffer = (buffer + decoder.decode(value, { stream: true })).replace(/\r\n/g, '\n');
+
+                let separatorIndex;
+                while ((separatorIndex = buffer.indexOf('\n\n')) !== -1) {
+                    const frame = buffer.slice(0, separatorIndex);
+                    buffer = buffer.slice(separatorIndex + 2);
+                    if (frame.trim()) {
+                        dispatchFrame(frame);
+                    }
+                }
+            }
+
+            buffer = (buffer + decoder.decode()).replace(/\r\n/g, '\n');
+            if (buffer.trim()) {
+                dispatchFrame(buffer);
+            }
+        } catch (err) {
+            if (err && err.name === 'AbortError') return;
+            if (signal && signal.aborted) return;
+            if (!sawDone && !sawError) {
+                notifyError({
+                    code: 'STREAM_ERROR',
+                    message: 'Connection interrupted while streaming the response.'
+                });
+                return;
+            }
         }
 
-        if (lower.includes('summar') || lower.includes('overview') || lower.includes('explain')) {
-            return `${contextHeader}` +
-                `Here is a structured overview of **${folderName}** regarding "${query}"${hasContext ? ' referencing your attached context' : ''}:\n\n` +
-                `${extractedExcerpts}` +
-                `• **Key Idea:** Focus on structured fundamentals, active recall, and clean organization.\n` +
-                `• **Practical Application:** Connect lecture materials directly with your folder notes and resources.\n` +
-                `• **Recommended Next Step:** Create a dedicated note in the Notes workspace to capture your personalized synthesis.`;
+        if (sawDone && donePayload !== null) {
+            applyDonePayload(donePayload);
+            return;
         }
 
-        return `${contextHeader}` +
-            `Here is a study breakdown for your query on **${folderName}**:\n\n` +
-            `${extractedExcerpts}` +
-            `"${query}"\n\n` +
-            `• **Context:** In this workspace, concepts build progressively from core definitions to practical application.\n` +
-            `• **Study Tip:** Review your uploaded folder resources and notes to reinforce these principles.\n` +
-            `• Would you like me to generate flashcards or summarize your recent study items next?`;
+        if (!sawDone && !sawError && !(signal && signal.aborted)) {
+            notifyError({
+                code: 'STREAM_ENDED',
+                message: 'The response stream ended unexpectedly. Please try again.'
+            });
+        }
     }
 
     // Expose public API
@@ -516,11 +657,11 @@
         getConversationById,
         createConversation,
         addMessage,
+        respond,
         renameConversation,
         updateAttachments,
         deleteConversation,
         clearFolderConversations,
-        generateMockResponse,
         getChatStorageKey
     };
 

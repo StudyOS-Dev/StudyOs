@@ -357,24 +357,43 @@ async function enqueueExtraction({ owner, sourceType, sourceId, force = false })
     }
   }
 
-  const doc = await ResourceExtraction.findOneAndUpdate(
-    { owner, sourceType, sourceId: cleanSourceId },
-    {
-      $set: {
-        folder: folderId,
-        sourceName,
-        mimeType,
-        status: "pending",
-        statusReason: "",
-        extractorVersion: EXTRACTOR_VERSION,
-        sourceFingerprint: fingerprint,
-        processingStartedAt: null
-      }
-    },
-    { upsert: true, returnDocument: "after" }
-  );
+  const updateFilter = { owner, sourceType, sourceId: cleanSourceId };
+  const updatePayload = {
+    $set: {
+      folder: folderId,
+      sourceName,
+      mimeType,
+      status: "pending",
+      statusReason: "",
+      extractorVersion: EXTRACTOR_VERSION,
+      sourceFingerprint: fingerprint,
+      processingStartedAt: null
+    }
+  };
 
-  queue.enqueue(doc._id.toString());
+  let doc;
+  try {
+    doc = await ResourceExtraction.findOneAndUpdate(
+      updateFilter,
+      updatePayload,
+      { upsert: true, returnDocument: "after" }
+    );
+  } catch (err) {
+    // Handle concurrent insert race cleanly without surfacing E11000
+    if (err && err.code === 11000) {
+      doc = await ResourceExtraction.findOneAndUpdate(
+        updateFilter,
+        updatePayload,
+        { returnDocument: "after" }
+      );
+    } else {
+      throw err;
+    }
+  }
+
+  if (doc) {
+    queue.enqueue(doc._id.toString());
+  }
   return doc;
 }
 

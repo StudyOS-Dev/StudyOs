@@ -29,6 +29,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const chatForm = document.getElementById('chat-form');
     const chatInput = document.getElementById('chat-input');
     const chatSendBtn = document.getElementById('chat-send-btn');
+    const chatStopBtn = document.getElementById('chat-stop-btn');
     const activeChatTitle = document.getElementById('active-chat-title');
     const jumpToNotes = document.getElementById('jump-to-notes');
     const jumpToResources = document.getElementById('jump-to-resources');
@@ -58,6 +59,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     let conversations = [];
     let activeConversation = null;
     let isResponding = false;
+    let activeAbortController = null;
     let conversationPendingDeleteId = null;
     let activeSelectionRequestId = 0;
 
@@ -87,7 +89,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (minutes < 60) return `${minutes}m ago`;
         const hours = Math.floor(minutes / 60);
         if (hours < 24) return `${hours}h ago`;
-        const days = Math.floor(days / 24);
+        const days = Math.floor(hours / 24);
         if (days < 30) return `${days}d ago`;
         return date.toLocaleDateString();
     }
@@ -123,14 +125,26 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
     }
 
-    function setInputDisabled(disabled) {
+    function setInputDisabled(disabled, showStop = false) {
         if (chatInput) chatInput.disabled = disabled;
         if (chatSendBtn) {
             chatSendBtn.disabled = disabled;
+            if (showStop) {
+                chatSendBtn.classList.add('hidden');
+            } else {
+                chatSendBtn.classList.remove('hidden');
+            }
             if (disabled) {
                 chatSendBtn.classList.add('opacity-50', 'cursor-not-allowed');
             } else {
                 chatSendBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+            }
+        }
+        if (chatStopBtn) {
+            if (showStop) {
+                chatStopBtn.classList.remove('hidden');
+            } else {
+                chatStopBtn.classList.add('hidden');
             }
         }
         if (openAttachmentsBtn) {
@@ -140,6 +154,17 @@ document.addEventListener('DOMContentLoaded', async () => {
             } else {
                 openAttachmentsBtn.classList.remove('opacity-50', 'pointer-events-none');
             }
+        }
+    }
+
+    function isNearBottom() {
+        if (!chatStream) return true;
+        return chatStream.scrollHeight - chatStream.scrollTop - chatStream.clientHeight < 96;
+    }
+
+    function scrollToBottomIfNeeded(wasNearBottom) {
+        if (chatStream && wasNearBottom) {
+            chatStream.scrollTop = chatStream.scrollHeight;
         }
     }
 
@@ -218,6 +243,9 @@ document.addEventListener('DOMContentLoaded', async () => {
      */
     async function selectConversation(convId) {
         if (!convId || !window.ChatService) return;
+        if (activeConversation && activeConversation.id !== convId && activeAbortController) {
+            activeAbortController.abort();
+        }
         const reqId = ++activeSelectionRequestId;
 
         // Check if full conversation with messages is in memory
@@ -683,73 +711,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     // ----------------------------------------------------
-    // 7. CONTEXT EXTRACTION & ASSEMBLING
-    // ----------------------------------------------------
-    async function assembleContextPayload() {
-        if (!activeConversation || !Array.isArray(activeConversation.attachments) || activeConversation.attachments.length === 0) {
-            return null;
-        }
-
-        const items = [];
-        for (const att of activeConversation.attachments) {
-            try {
-                if (att.type === 'note') {
-                    if (window.NotesService && typeof window.NotesService.getNoteById === 'function') {
-                        const note = await window.NotesService.getNoteById(att.itemId);
-                        if (note && note.folderId === folderId) {
-                            const plainText = stripHTMLToPlaintext(note.content);
-                            items.push({
-                                type: 'note',
-                                id: note.id,
-                                name: note.title || att.name,
-                                content: plainText.slice(0, 10000),
-                                length: plainText.length
-                            });
-                        }
-                    }
-                } else if (att.type === 'resource') {
-                    const ext = (att.name || '').includes('.') ? ('.' + att.name.split('.').pop().toLowerCase()) : '';
-                    if (['.txt', '.md'].includes(ext)) {
-                        const res = await fetch(`/api/resources/${encodeURIComponent(att.itemId)}/preview`, {
-                            headers: { 'Accept': 'text/plain, text/markdown, */*' },
-                            credentials: 'same-origin'
-                        });
-                        if (res.ok) {
-                            const text = await res.text();
-                            items.push({
-                                type: 'resource',
-                                id: att.itemId,
-                                name: att.name,
-                                format: ext,
-                                content: text.slice(0, 10000),
-                                length: text.length
-                            });
-                        }
-                    } else {
-                        // Binary document format (PDF, images, presentations)
-                        items.push({
-                            type: 'resource',
-                            id: att.itemId,
-                            name: att.name,
-                            format: ext,
-                            content: null,
-                            note: 'Binary format: direct text extraction not supported in this version.'
-                        });
-                    }
-                }
-            } catch (itemErr) {
-                console.warn(`StudyOS: Failed to extract context for ${att.type} ${att.itemId}:`, itemErr);
-            }
-        }
-
-        return {
-            folderId,
-            conversationId: activeConversation.id,
-            items
-        };
-    }
-
-    // ----------------------------------------------------
     // 8. RENDERING MESSAGES STREAM & HEADER
     // ----------------------------------------------------
     function renderActiveConversationHeader() {
@@ -818,21 +779,136 @@ document.addEventListener('DOMContentLoaded', async () => {
         chatStream.appendChild(emptyDiv);
     }
 
-    function formatAssistantMessageHTML(content) {
-        const escaped = escapeHTML(content);
-        // Safely turn internal flashcard deck links (/flashcards.html?deck=<hexId>) into clickable buttons
-        return escaped.replace(
+    function renderMarkdownSafe(content, citations = [], options = {}) {
+        let html;
+        if (window.StudyOSMarkdown && typeof window.StudyOSMarkdown.render === 'function') {
+            html = window.StudyOSMarkdown.render(content, citations, options);
+        } else {
+            html = `<p class="whitespace-pre-wrap">${escapeHTML(content)}</p>`;
+        }
+
+        // Preserve flashcard deck deep-link buttons on deck generation summaries
+        return html.replace(
             /(\/flashcards\.html\?deck=[a-f0-9]{24})/gi,
             '<a href="$1" class="inline-flex items-center gap-1 mt-1 px-3 py-1.5 rounded-xl bg-primary-container text-on-primary-container font-semibold text-xs hover:brightness-110 transition-all no-underline shadow-sm"><span class="material-symbols-outlined text-[15px]">style</span><span>Open Flashcard Deck</span></a>'
         );
     }
 
+    function buildNoticesHTML(notices) {
+        if (!Array.isArray(notices) || notices.length === 0) return '';
+        return notices
+            .map(n => `<div class="text-[11px] text-on-surface-variant/75 flex items-center gap-1 mt-1"><span aria-hidden="true">⚠</span><span>${escapeHTML(n.message || n.name || 'Notice')}</span></div>`)
+            .join('');
+    }
+
+    function buildSourcesHTML(citations) {
+        if (!Array.isArray(citations) || citations.length === 0) return '';
+        const uniqueNames = [];
+        const seen = new Set();
+        for (const c of citations) {
+            const name = c?.name || 'Source';
+            const key = `${c?.sourceType || ''}:${c?.sourceId || name}`;
+            if (!seen.has(key)) {
+                seen.add(key);
+                uniqueNames.push(name);
+            }
+        }
+        if (uniqueNames.length === 0) return '';
+        const pills = uniqueNames
+            .map(n => `<span class="px-1.5 py-0.5 rounded bg-surface-container-highest/70 text-on-surface-variant border border-outline-variant/30">${escapeHTML(n)}</span>`)
+            .join('');
+        return `<div class="mt-2 pt-2 border-t border-outline-variant/20 flex items-center flex-wrap gap-1.5 text-[10px] text-on-surface-variant/80"><span class="font-semibold uppercase tracking-wider text-on-surface-variant/60">Sources:</span>${pills}</div>`;
+    }
+
+    function populateAssistantBubble(msgDiv, msg, options = {}) {
+        const contentEl = msgDiv.querySelector('.chat-content');
+        const noticesEl = msgDiv.querySelector('.msg-notices');
+        const sourcesEl = msgDiv.querySelector('.msg-sources');
+        const statusEl = msgDiv.querySelector('.streaming-status');
+        const incompleteEl = msgDiv.querySelector('.msg-incomplete-badge');
+        const timeEl = msgDiv.querySelector('.msg-timestamp');
+
+        if (statusEl) {
+            if (options.streamingStatusText) {
+                statusEl.textContent = options.streamingStatusText;
+                statusEl.classList.remove('hidden');
+            } else {
+                statusEl.textContent = '';
+                statusEl.classList.add('hidden');
+            }
+        }
+
+        if (contentEl) {
+            if (msg.content) {
+                contentEl.innerHTML = renderMarkdownSafe(msg.content, msg.citations || [], {
+                    hideCitations: Boolean(options.hideCitations)
+                });
+                if (window.StudyOSMarkdown && typeof window.StudyOSMarkdown.typeset === 'function') {
+                    window.StudyOSMarkdown.typeset(contentEl);
+                } else {
+                    renderMathIfAvailable(contentEl);
+                }
+            } else if (!options.streamingStatusText) {
+                contentEl.innerHTML = '';
+            }
+        }
+
+        if (noticesEl) {
+            noticesEl.innerHTML = buildNoticesHTML(msg.notices);
+        }
+
+        if (sourcesEl) {
+            sourcesEl.innerHTML = options.hideCitations ? '' : buildSourcesHTML(msg.citations);
+        }
+
+        if (incompleteEl) {
+            if (msg.isIncomplete) {
+                incompleteEl.classList.remove('hidden');
+            } else {
+                incompleteEl.classList.add('hidden');
+            }
+        }
+
+        if (timeEl && msg.timestamp) {
+            timeEl.textContent = timeAgo(msg.timestamp);
+        }
+    }
+
+    function createAssistantBubbleElement(msg = {}) {
+        const isSimulated = Boolean(msg.isSimulated);
+        const msgDiv = document.createElement('div');
+        msgDiv.className = 'flex gap-3 max-w-[92%] md:max-w-[85%] self-start';
+        msgDiv.innerHTML = `
+            <div class="w-7 h-7 rounded-full bg-primary-container/20 flex-shrink-0 flex items-center justify-center border border-primary-container/50 mt-0.5 text-primary shadow-sm">
+                <span class="material-symbols-outlined text-[15px]">smart_toy</span>
+            </div>
+            <div class="bg-surface-variant/40 border border-outline-variant/30 rounded-2xl rounded-tl-sm p-3.5 text-xs md:text-sm text-on-surface leading-relaxed shadow-sm w-full min-w-0">
+                <div class="flex items-center gap-2 mb-2 flex-wrap">
+                    <span class="text-xs font-semibold text-primary">StudyOS Assistant</span>
+                    ${isSimulated ? `
+                    <span class="text-[9px] font-mono px-1.5 py-0.2 rounded bg-primary-container/20 text-primary border border-primary-container/30 uppercase">
+                        Simulated AI
+                    </span>` : ''}
+                    <span class="streaming-status hidden text-[11px] font-code-sm text-on-surface-variant/75 animate-pulse"></span>
+                </div>
+                <div class="chat-content leading-relaxed break-words"></div>
+                <div class="msg-notices"></div>
+                <div class="msg-sources"></div>
+                <div class="flex items-center gap-2 mt-2">
+                    <span class="msg-timestamp text-[10px] font-code-sm text-on-surface-variant/60">${timeAgo(msg.timestamp)}</span>
+                    <span class="msg-incomplete-badge ${msg.isIncomplete ? '' : 'hidden'} text-[10px] font-code-sm px-1.5 py-0.5 rounded bg-surface-container-highest/60 text-on-surface-variant/75 border border-outline-variant/30">Stopped</span>
+                </div>
+            </div>
+        `;
+        return msgDiv;
+    }
+
     function appendMessageToStream(msg, shouldScroll = true) {
         const isUser = msg.role === 'user';
-        const msgDiv = document.createElement('div');
-        msgDiv.className = `flex gap-3 max-w-[92%] md:max-w-[85%] ${isUser ? 'self-end flex-row-reverse' : 'self-start'}`;
+        const msgDiv = isUser ? document.createElement('div') : createAssistantBubbleElement(msg);
 
         if (isUser) {
+            msgDiv.className = 'flex gap-3 max-w-[92%] md:max-w-[85%] self-end flex-row-reverse';
             msgDiv.innerHTML = `
                 <div class="w-7 h-7 rounded-full bg-surface-variant flex-shrink-0 flex items-center justify-center border border-outline-variant mt-0.5 text-on-surface shadow-sm">
                     <span class="material-symbols-outlined text-[15px]">person</span>
@@ -843,29 +919,12 @@ document.addEventListener('DOMContentLoaded', async () => {
                 </div>
             `;
         } else {
-            msgDiv.innerHTML = `
-                <div class="w-7 h-7 rounded-full bg-primary-container/20 flex-shrink-0 flex items-center justify-center border border-primary-container/50 mt-0.5 text-primary shadow-sm">
-                    <span class="material-symbols-outlined text-[15px]">smart_toy</span>
-                </div>
-                <div class="bg-surface-variant/40 border border-outline-variant/30 rounded-2xl rounded-tl-sm p-3.5 text-xs md:text-sm text-on-surface leading-relaxed shadow-sm w-full">
-                    <div class="flex items-center gap-2 mb-2">
-                        <span class="text-xs font-semibold text-primary">StudyOS Assistant</span>
-                        <span class="text-[9px] font-mono px-1.5 py-0.2 rounded bg-primary-container/20 text-primary border border-primary-container/30 uppercase">
-                            Simulated AI
-                        </span>
-                    </div>
-                    <div class="chat-content leading-relaxed whitespace-pre-wrap">${formatAssistantMessageHTML(msg.content)}</div>
-                    <span class="text-[10px] font-code-sm text-on-surface-variant/60 block mt-2">${timeAgo(msg.timestamp)}</span>
-                </div>
-            `;
+            populateAssistantBubble(msgDiv, msg);
         }
 
         chatStream.appendChild(msgDiv);
-        renderMathIfAvailable(msgDiv);
-
-        if (shouldScroll) {
-            chatStream.scrollTop = chatStream.scrollHeight;
-        }
+        scrollToBottomIfNeeded(shouldScroll);
+        return msgDiv;
     }
 
     let typingIndicatorElement = null;
@@ -906,57 +965,73 @@ document.addEventListener('DOMContentLoaded', async () => {
         return /\b(create|generate|make|build|turn|convert|produce|give|prepare)\b/i.test(lower);
     }
 
+    function mapFriendlyAiError(errPayload) {
+        const code = errPayload?.code;
+        if (code === 'RATE_LIMITED') {
+            const wait = errPayload.retryAfterSeconds ? ` Try again in ${errPayload.retryAfterSeconds}s.` : '';
+            return `Rate limit reached.${wait}`;
+        }
+        if (code === 'AI_BUSY') {
+            return errPayload.message || 'Gemini is busy right now. Please try again in a moment.';
+        }
+        if (code === 'AI_NOT_CONFIGURED') {
+            return 'AI assistant is not configured on the server yet.';
+        }
+        if (code === 'AI_QUOTA') {
+            return errPayload.message || 'The AI service is busy or the quota was reached. Try again shortly.';
+        }
+        if (code === 'AI_BLOCKED') {
+            return errPayload.message || "I can't help with that request.";
+        }
+        if (code === 'RESPONSE_IN_PROGRESS') {
+            return 'A response is already being generated for this conversation.';
+        }
+        return errPayload?.message || 'Error generating response. Please try again.';
+    }
+
     // ----------------------------------------------------
-    // 9. MESSAGE SENDING WORKFLOW WITH CONTEXT
+    // 9. MESSAGE SENDING WORKFLOW (REAL AI STREAMING + FLASHCARDS)
     // ----------------------------------------------------
     async function submitMessage(text) {
         if (!text || !text.trim() || isResponding || !activeConversation) return;
 
         const cleanText = text.trim();
         const targetConvId = activeConversation.id;
+        const convItem = conversations.find(c => c.id === targetConvId);
 
         isResponding = true;
-        setInputDisabled(true);
-
         if (chatInput) chatInput.value = '';
 
-        try {
-            // Remove empty state if currently displayed
-            const emptyStateEl = chatStream.querySelector('.empty-prompt-card');
-            if (emptyStateEl) chatStream.innerHTML = '';
+        // Remove empty state if currently displayed
+        const emptyStateEl = chatStream.querySelector('.empty-prompt-card');
+        if (emptyStateEl) chatStream.innerHTML = '';
 
-            // 1. Save User Message to MongoDB
-            const userMsgResult = await window.ChatService.addMessage(targetConvId, 'user', cleanText);
+        // Branch A: Flashcard Deck Generation (preserved)
+        if (isFlashcardGenerationPrompt(cleanText)) {
+            setInputDisabled(true, false);
+            try {
+                const userMsgResult = await window.ChatService.addMessage(targetConvId, 'user', cleanText);
 
-            // Update conversation title and messageCount in local list
-            const convItem = conversations.find(c => c.id === targetConvId);
-            if (convItem) {
-                convItem.title = userMsgResult.conversationTitle;
-                convItem.messageCount = (convItem.messageCount || 0) + 1;
-                convItem.updatedAt = userMsgResult.timestamp;
-            }
-
-            // If user is still viewing the same conversation, render user message
-            if (activeConversation && activeConversation.id === targetConvId) {
-                activeConversation.title = userMsgResult.conversationTitle;
-                if (!Array.isArray(activeConversation.messages)) {
-                    activeConversation.messages = [];
+                if (convItem) {
+                    convItem.title = userMsgResult.conversationTitle;
+                    convItem.messageCount = (convItem.messageCount || 0) + 1;
+                    convItem.updatedAt = userMsgResult.timestamp;
                 }
-                if (!activeConversation.messages.some(m => m.id === userMsgResult.id)) {
-                    activeConversation.messages.push(userMsgResult);
-                }
-                appendMessageToStream(userMsgResult, true);
-                renderActiveConversationHeader();
-                renderConversationsList();
-                showTypingIndicator(
-                    isFlashcardGenerationPrompt(cleanText)
-                        ? 'Creating your flashcards...'
-                        : 'Thinking...'
-                );
-            }
 
-            // 2. Branch: AI Flashcards Generation Flow
-            if (isFlashcardGenerationPrompt(cleanText)) {
+                if (activeConversation && activeConversation.id === targetConvId) {
+                    activeConversation.title = userMsgResult.conversationTitle;
+                    if (!Array.isArray(activeConversation.messages)) {
+                        activeConversation.messages = [];
+                    }
+                    if (!activeConversation.messages.some(m => m.id === userMsgResult.id)) {
+                        activeConversation.messages.push(userMsgResult);
+                    }
+                    appendMessageToStream(userMsgResult, true);
+                    renderActiveConversationHeader();
+                    renderConversationsList();
+                    showTypingIndicator('Creating your flashcards...');
+                }
+
                 const genRes = await fetch('/api/flashcards/generate', {
                     method: 'POST',
                     headers: {
@@ -1015,90 +1090,272 @@ document.addEventListener('DOMContentLoaded', async () => {
                     window.StudyOSUI.toast(`Created "${createdDeck.title}" (${createdDeck.cardCount} cards). Opening study mode...`, 'success');
                 }
 
-                // Automatically redirect to the Flashcards study page for this newly generated deck
                 setTimeout(() => {
                     window.location.href = deckLink;
                 }, 450);
-                return;
-            }
-
-            // 3. Assemble Context Payload from Selected Materials
-            const contextPayload = await assembleContextPayload();
-
-            // 4. Generate Simulated AI Reply with Attached Context
-            const folderName = currentFolder ? currentFolder.name : 'this subject';
-            const replyText = await window.ChatService.generateMockResponse(cleanText, folderName, contextPayload);
-
-            // Remove typing indicator before rendering response
-            if (activeConversation && activeConversation.id === targetConvId) {
+            } catch (err) {
+                console.error('StudyOS: Flashcard generation workflow error', err);
                 removeTypingIndicator();
-            }
-
-            // 4. Save Assistant Message to MongoDB
-            let assistantMsgResult = null;
-            try {
-                assistantMsgResult = await window.ChatService.addMessage(targetConvId, 'assistant', replyText, true);
-            } catch (saveErr) {
-                console.error('StudyOS: Failed to save assistant response', saveErr);
                 if (activeConversation && activeConversation.id === targetConvId) {
-                    removeTypingIndicator();
-                    const errBanner = document.createElement('div');
-                    errBanner.className = 'text-center p-3 text-xs text-error bg-error-container/20 rounded-xl border border-error/40 my-2';
-                    errBanner.innerHTML = `
-                        <span>Failed to save simulated AI response to server.</span>
-                        <button type="button" class="btn-retry-ai ml-2 underline hover:text-primary font-semibold">Retry</button>
-                    `;
-                    errBanner.querySelector('.btn-retry-ai').addEventListener('click', async () => {
-                        errBanner.remove();
-                        showTypingIndicator();
-                        try {
-                            const retried = await window.ChatService.addMessage(targetConvId, 'assistant', replyText, true);
-                            removeTypingIndicator();
-                            if (activeConversation && activeConversation.id === targetConvId) {
-                                appendMessageToStream(retried, true);
-                                renderConversationsList();
+                    const errorDiv = document.createElement('div');
+                    errorDiv.className = 'text-center p-3 text-xs text-error bg-error-container/20 rounded-xl border border-error/40 my-2';
+                    errorDiv.textContent = 'Error processing message: ' + (err.message || 'Please try again.');
+                    chatStream.appendChild(errorDiv);
+                }
+                if (window.StudyOSUI) {
+                    window.StudyOSUI.toast(err.message || 'Failed to generate flashcards', 'error');
+                }
+            } finally {
+                isResponding = false;
+                setInputDisabled(false, false);
+                if (chatInput) chatInput.focus();
+            }
+            return;
+        }
+
+        // Branch B: Real Gemini SSE Streaming Chat
+        setInputDisabled(true, true);
+        activeAbortController = new AbortController();
+
+        const optimisticUserEl = appendMessageToStream({
+            role: 'user',
+            content: cleanText,
+            timestamp: new Date().toISOString()
+        }, true);
+
+        const streamingBubble = createAssistantBubbleElement({
+            timestamp: new Date().toISOString(),
+            isSimulated: false
+        });
+        chatStream.appendChild(streamingBubble);
+        populateAssistantBubble(streamingBubble, { content: '', notices: [] }, {
+            streamingStatusText: 'Thinking…',
+            hideCitations: true
+        });
+        scrollToBottomIfNeeded(true);
+
+        let streamText = '';
+        let streamNotices = [];
+        let streamStatusText = 'Thinking…';
+        let rafId = null;
+        let renderDelayTimer = null;
+        let lastRenderAt = 0;
+        let finished = false;
+        let userStopped = false;
+
+        const cancelScheduledRender = () => {
+            if (rafId !== null) {
+                cancelAnimationFrame(rafId);
+                rafId = null;
+            }
+            if (renderDelayTimer !== null) {
+                clearTimeout(renderDelayTimer);
+                renderDelayTimer = null;
+            }
+        };
+
+        const onStopClick = () => {
+            if (!activeAbortController || finished) return;
+            userStopped = true;
+            activeAbortController.abort();
+        };
+
+        if (chatStopBtn) {
+            chatStopBtn.addEventListener('click', onStopClick, { once: true });
+        }
+
+        const flushStreamRender = () => {
+            rafId = null;
+            renderDelayTimer = null;
+            if (!activeConversation || activeConversation.id !== targetConvId) return;
+            const nearBottom = isNearBottom();
+            lastRenderAt = performance.now();
+            populateAssistantBubble(
+                streamingBubble,
+                {
+                    content: streamText,
+                    notices: streamNotices,
+                    timestamp: new Date().toISOString()
+                },
+                {
+                    streamingStatusText: streamText ? '' : streamStatusText,
+                    hideCitations: true
+                }
+            );
+            scrollToBottomIfNeeded(nearBottom);
+        };
+
+        const scheduleStreamRender = () => {
+            if (rafId !== null || renderDelayTimer !== null) return;
+            const elapsed = performance.now() - lastRenderAt;
+            if (elapsed >= 80) {
+                rafId = requestAnimationFrame(flushStreamRender);
+            } else {
+                const waitMs = Math.max(16, 80 - elapsed);
+                renderDelayTimer = setTimeout(() => {
+                    renderDelayTimer = null;
+                    rafId = requestAnimationFrame(flushStreamRender);
+                }, waitMs);
+            }
+        };
+
+        try {
+            await window.ChatService.respond(targetConvId, cleanText, {
+                signal: activeAbortController.signal,
+                onStatus: (payload) => {
+                    streamStatusText = payload?.stage === 'reading_sources'
+                        ? 'Reading attached sources…'
+                        : 'Thinking…';
+                    if (!streamText && activeConversation && activeConversation.id === targetConvId) {
+                        populateAssistantBubble(
+                            streamingBubble,
+                            { content: '', notices: streamNotices },
+                            { streamingStatusText: streamStatusText, hideCitations: true }
+                        );
+                    }
+                },
+                onMeta: (payload) => {
+                    streamNotices = Array.isArray(payload?.notices) ? payload.notices : [];
+                    if (activeConversation && activeConversation.id === targetConvId) {
+                        populateAssistantBubble(
+                            streamingBubble,
+                            { content: streamText, notices: streamNotices },
+                            { streamingStatusText: streamText ? '' : streamStatusText, hideCitations: true }
+                        );
+                    }
+                },
+                onDelta: (payload) => {
+                    if (payload && payload.text) {
+                        streamText += payload.text;
+                        scheduleStreamRender();
+                    }
+                },
+                onDone: (payload) => {
+                    finished = true;
+                    cancelScheduledRender();
+
+                    const userMsg = payload?.userMessage;
+                    const assistantMsg = payload?.message;
+
+                    if (convItem) {
+                        if (payload?.conversation?.title) convItem.title = payload.conversation.title;
+                        if (typeof payload?.conversation?.messageCount === 'number') {
+                            convItem.messageCount = payload.conversation.messageCount;
+                        }
+                        if (assistantMsg?.timestamp) convItem.updatedAt = assistantMsg.timestamp;
+                        if (Array.isArray(convItem.messages) && convItem.messages.length > 0) {
+                            if (userMsg && !convItem.messages.some(m => m.id === userMsg.id)) {
+                                convItem.messages.push(userMsg);
                             }
-                        } catch (reErr) {
-                            removeTypingIndicator();
-                            if (window.StudyOSUI) {
-                                window.StudyOSUI.toast('Retry failed: ' + reErr.message, 'error');
+                            if (assistantMsg && !convItem.messages.some(m => m.id === assistantMsg.id)) {
+                                convItem.messages.push(assistantMsg);
                             }
                         }
-                    });
-                    chatStream.appendChild(errBanner);
-                }
-                return;
-            }
+                    }
 
-            // Update conversation in sidebar list
-            if (convItem) {
-                convItem.messageCount = (convItem.messageCount || 0) + 1;
-                convItem.updatedAt = assistantMsgResult.timestamp;
-            }
+                    if (activeConversation && activeConversation.id === targetConvId) {
+                        if (payload?.conversation?.title) {
+                            activeConversation.title = payload.conversation.title;
+                        }
+                        if (!Array.isArray(activeConversation.messages)) {
+                            activeConversation.messages = [];
+                        }
+                        if (userMsg && !activeConversation.messages.some(m => m.id === userMsg.id)) {
+                            activeConversation.messages.push(userMsg);
+                        }
+                        if (assistantMsg && !activeConversation.messages.some(m => m.id === assistantMsg.id)) {
+                            activeConversation.messages.push(assistantMsg);
+                        }
 
-            // Render Assistant Message if still on same conversation
-            if (activeConversation && activeConversation.id === targetConvId) {
-                if (!activeConversation.messages.some(m => m.id === assistantMsgResult.id)) {
-                    activeConversation.messages.push(assistantMsgResult);
+                        const nearBottom = isNearBottom();
+                        if (assistantMsg) {
+                            populateAssistantBubble(streamingBubble, assistantMsg, {
+                                streamingStatusText: '',
+                                hideCitations: false
+                            });
+                        }
+                        renderActiveConversationHeader();
+                        renderConversationsList();
+                        scrollToBottomIfNeeded(nearBottom);
+                    }
+                },
+                onError: (errPayload) => {
+                    finished = true;
+                    cancelScheduledRender();
+
+                    const friendlyMsg = mapFriendlyAiError(errPayload);
+                    if (activeConversation && activeConversation.id === targetConvId) {
+                        if (!streamText) {
+                            streamingBubble.remove();
+                        } else {
+                            populateAssistantBubble(
+                                streamingBubble,
+                                {
+                                    content: streamText,
+                                    notices: streamNotices,
+                                    isIncomplete: true,
+                                    timestamp: new Date().toISOString()
+                                },
+                                { streamingStatusText: '', hideCitations: true }
+                            );
+                        }
+
+                        const errBanner = document.createElement('div');
+                        errBanner.className = 'flex items-center justify-between gap-3 p-3 text-xs text-error bg-error-container/20 rounded-xl border border-error/40 my-1 self-start max-w-[85%]';
+                        errBanner.innerHTML = `
+                            <span>${escapeHTML(friendlyMsg)}</span>
+                            <button type="button" class="btn-retry-ai shrink-0 px-2.5 py-1 rounded-lg bg-error/20 hover:bg-error/30 text-on-error-container font-semibold cursor-pointer">Retry</button>
+                        `;
+                        errBanner.querySelector('.btn-retry-ai').addEventListener('click', () => {
+                            errBanner.remove();
+                            if (!streamText && optimisticUserEl && optimisticUserEl.parentNode) {
+                                optimisticUserEl.remove();
+                            }
+                            submitMessage(cleanText);
+                        });
+                        chatStream.appendChild(errBanner);
+                        scrollToBottomIfNeeded(true);
+                    }
+
+                    if (window.StudyOSUI) {
+                        window.StudyOSUI.toast(friendlyMsg, 'error');
+                    }
                 }
-                appendMessageToStream(assistantMsgResult, true);
-                renderConversationsList();
-            }
-        } catch (err) {
-            console.error('StudyOS: Chat message workflow error', err);
-            removeTypingIndicator();
-            if (activeConversation && activeConversation.id === targetConvId) {
-                const errorDiv = document.createElement('div');
-                errorDiv.className = 'text-center p-3 text-xs text-error bg-error-container/20 rounded-xl border border-error/40 my-2';
-                errorDiv.textContent = 'Error processing message: ' + (err.message || 'Please try again.');
-                chatStream.appendChild(errorDiv);
-            }
-            if (window.StudyOSUI) {
-                window.StudyOSUI.toast(err.message || 'Failed to send message', 'error');
+            });
+
+            // Handle user clicking Stop (or switching away mid-stream)
+            if ((userStopped || activeAbortController.signal.aborted) && !finished) {
+                cancelScheduledRender();
+                if (convItem && Array.isArray(convItem.messages)) {
+                    // Force fresh reload on revisit so server-saved partial response matches DB
+                    convItem.messages = [];
+                }
+                if (activeConversation && activeConversation.id === targetConvId) {
+                    if (!streamText) {
+                        streamingBubble.remove();
+                        if (optimisticUserEl && optimisticUserEl.parentNode) {
+                            optimisticUserEl.remove();
+                        }
+                    } else {
+                        populateAssistantBubble(
+                            streamingBubble,
+                            {
+                                content: streamText,
+                                notices: streamNotices,
+                                isIncomplete: true,
+                                timestamp: new Date().toISOString()
+                            },
+                            { streamingStatusText: '', hideCitations: true }
+                        );
+                    }
+                }
             }
         } finally {
+            if (chatStopBtn) chatStopBtn.removeEventListener('click', onStopClick);
+            cancelScheduledRender();
+            activeAbortController = null;
             isResponding = false;
-            setInputDisabled(false);
+            setInputDisabled(false, false);
             if (chatInput) chatInput.focus();
         }
     }

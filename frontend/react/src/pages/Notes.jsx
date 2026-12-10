@@ -617,6 +617,7 @@ export default function Notes() {
           editorRef={editorRef}
           onSaveSelection={saveSelection}
           onInsertText={(text) => executeCommand('insertText', text)}
+          onInsertHtml={(html) => executeCommand('insertHTML', html)}
           onNotify={showToast}
         />
       }
