@@ -343,7 +343,7 @@ async function startServer() {
     console.log("✅ MongoDB Atlas connected successfully.");
 
     // Recover any extraction jobs interrupted during a prior server shutdown
-    recoverStaleExtractions().catch((err) => {
+    recoverStaleExtractions({ recoverAllProcessingOnBoot: true }).catch((err) => {
       console.error("StudyOS Extraction: Recovery failed:", err);
     });
 

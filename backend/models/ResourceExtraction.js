@@ -40,6 +40,10 @@ const resourceExtractionSchema = new mongoose.Schema(
       type: String,
       default: ""
     },
+    errorMessage: {
+      type: String,
+      default: ""
+    },
     extractorVersion: {
       type: Number,
       default: 1

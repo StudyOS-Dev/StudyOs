@@ -8,7 +8,11 @@ const Note = require("../models/Note");
 const ResourceExtraction = require("../models/ResourceExtraction");
 const ExtractionChunk = require("../models/ExtractionChunk");
 const { requireApiAuth } = require("../middleware/auth");
-const { enqueueExtraction, getOrCreateExtraction } = require("../services/extraction");
+const {
+  enqueueExtraction,
+  getOrCreateExtraction,
+  recoverStaleExtractionsForFolder
+} = require("../services/extraction");
 
 const router = express.Router();
 
@@ -64,6 +68,7 @@ function formatExtractionSummary(doc) {
     folderId: doc.folder ? doc.folder.toString() : null,
     status: doc.status,
     statusReason: doc.statusReason || "",
+    errorMessage: doc.errorMessage || doc.statusReason || "",
     extractorVersion: doc.extractorVersion || 1,
     pageCount: doc.pageCount || 0,
     slideCount: doc.slideCount || 0,
@@ -272,8 +277,10 @@ router.get("/folders/:id/extractions", async (req, res, next) => {
       return res.status(404).json({ message: "Folder not found." });
     }
 
+    await recoverStaleExtractionsForFolder(userId, id);
+
     const docs = await ResourceExtraction.find({ owner: userId, folder: id })
-      .select("sourceType sourceId status statusReason chunkCount charCount")
+      .select("sourceType sourceId status statusReason errorMessage chunkCount charCount")
       .lean();
 
     return res.status(200).json({
@@ -282,6 +289,7 @@ router.get("/folders/:id/extractions", async (req, res, next) => {
         sourceId: d.sourceId,
         status: d.status,
         statusReason: d.statusReason || "",
+        errorMessage: d.errorMessage || d.statusReason || "",
         chunkCount: d.chunkCount || 0,
         charCount: d.charCount || 0
       }))

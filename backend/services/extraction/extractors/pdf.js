@@ -1,10 +1,31 @@
 const fs = require("fs");
+const path = require("path");
+const { pathToFileURL } = require("url");
 
 const MAX_PDF_PAGES = 500;
 const LOW_TEXT_AVG_CHARS_PER_PAGE = 40;
 const LOW_TEXT_TOTAL_CHARS = 100;
 
 let pdfjsPromise = null;
+let cachedStandardFontDataUrl = undefined;
+
+function getStandardFontDataUrl() {
+  if (cachedStandardFontDataUrl !== undefined) {
+    return cachedStandardFontDataUrl;
+  }
+  try {
+    const pkgDir = path.dirname(require.resolve("pdfjs-dist/package.json"));
+    const fontsDir = path.join(pkgDir, "standard_fonts");
+    if (fs.existsSync(fontsDir)) {
+      cachedStandardFontDataUrl = pathToFileURL(fontsDir + path.sep).href;
+      return cachedStandardFontDataUrl;
+    }
+  } catch (_) {
+    // Optional; ignore if path cannot be resolved
+  }
+  cachedStandardFontDataUrl = null;
+  return null;
+}
 
 /**
  * Lazily imports and caches the ESM pdfjs-dist legacy build inside CommonJS Node 24.
@@ -78,82 +99,178 @@ function joinPdfTextItems(items) {
  * Flags scanned/low-text PDFs while still preserving whatever text was found.
  */
 async function extract(input) {
+  const readStart = Date.now();
   const rawBuffer = input.buffer || (await fs.promises.readFile(input.filePath));
+  const fileReadMs = input.buffer ? 0 : Date.now() - readStart;
   const data = new Uint8Array(rawBuffer);
 
+  const parseStart = Date.now();
   const pdfjs = await getPdfJs();
+  const standardFontDataUrl = getStandardFontDataUrl();
+
   let loadingTask = null;
   let doc = null;
+  const signal = input.signal || null;
 
-  try {
-    loadingTask = pdfjs.getDocument({
-      data,
-      verbosity: 0,
-      isEvalSupported: false,
-      disableFontFace: true
-    });
-    doc = await loadingTask.promise;
-  } catch (err) {
-    const msg = err && err.message ? err.message : "";
-    if (err && (err.name === "PasswordException" || /password|encrypt/i.test(msg))) {
+  const onAbort = () => {
+    if (doc && typeof doc.destroy === "function") {
+      Promise.resolve(doc.destroy()).catch(() => {});
+    }
+    if (loadingTask && typeof loadingTask.destroy === "function") {
+      Promise.resolve(loadingTask.destroy()).catch(() => {});
+    }
+  };
+
+  if (signal) {
+    if (signal.aborted) {
       return {
         status: "failed",
-        statusReason: "PDF is password-protected or encrypted.",
+        statusReason: "Timed out",
         units: [],
         pageCount: 0,
-        warnings: []
+        warnings: [],
+        timings: { fileReadMs, parseMs: Date.now() - parseStart }
       };
     }
-    return {
-      status: "failed",
-      statusReason: "PDF file appears corrupted or unreadable.",
-      units: [],
-      pageCount: 0,
-      warnings: []
-    };
+    signal.addEventListener("abort", onAbort, { once: true });
   }
-
-  const warnings = [];
-  const totalPages = doc.numPages || 0;
-  const pagesToProcess = Math.min(totalPages, MAX_PDF_PAGES);
-  if (totalPages > MAX_PDF_PAGES) {
-    warnings.push("truncated");
-  }
-
-  const units = [];
-  let totalChars = 0;
-  let emptyPages = 0;
 
   try {
-    for (let pageNum = 1; pageNum <= pagesToProcess; pageNum++) {
-      const page = await doc.getPage(pageNum);
-      const textContent = await page.getTextContent();
-      const pageText = joinPdfTextItems(textContent.items);
-
-      if (pageText.length === 0) {
-        emptyPages += 1;
-      } else {
-        totalChars += pageText.length;
-        units.push({
-          text: pageText,
-          kind: "page",
-          index: pageNum
-        });
+    try {
+      const getDocumentParams = {
+        data,
+        verbosity: 0,
+        isEvalSupported: false,
+        disableFontFace: true,
+        useSystemFonts: true,
+        useWorkerFetch: false
+      };
+      if (standardFontDataUrl) {
+        getDocumentParams.standardFontDataUrl = standardFontDataUrl;
       }
+
+      loadingTask = pdfjs.getDocument(getDocumentParams);
+      doc = await loadingTask.promise;
+    } catch (err) {
+      const msg = err && err.message ? err.message : "";
+      if (signal && signal.aborted) {
+        return {
+          status: "failed",
+          statusReason: "Timed out",
+          units: [],
+          pageCount: 0,
+          warnings: [],
+          timings: { fileReadMs, parseMs: Date.now() - parseStart }
+        };
+      }
+      if (err && (err.name === "PasswordException" || /password|encrypt/i.test(msg))) {
+        return {
+          status: "failed",
+          statusReason: "PDF is password-protected or encrypted.",
+          units: [],
+          pageCount: 0,
+          warnings: [],
+          timings: { fileReadMs, parseMs: Date.now() - parseStart }
+        };
+      }
+      return {
+        status: "failed",
+        statusReason: "PDF file appears corrupted or unreadable.",
+        units: [],
+        pageCount: 0,
+        warnings: [],
+        timings: { fileReadMs, parseMs: Date.now() - parseStart }
+      };
     }
-  } catch (pageErr) {
+
+    const warnings = [];
+    const totalPages = doc.numPages || 0;
+    const pagesToProcess = Math.min(totalPages, MAX_PDF_PAGES);
+    if (totalPages > MAX_PDF_PAGES) {
+      warnings.push("truncated");
+    }
+
+    const units = [];
+    let totalChars = 0;
+    let emptyPages = 0;
+
+    try {
+      for (let pageNum = 1; pageNum <= pagesToProcess; pageNum++) {
+        if (signal && signal.aborted) {
+          return {
+            status: "failed",
+            statusReason: "Timed out",
+            units: [],
+            pageCount: totalPages,
+            warnings,
+            timings: { fileReadMs, parseMs: Date.now() - parseStart }
+          };
+        }
+
+        const page = await doc.getPage(pageNum);
+        const textContent = await page.getTextContent();
+        const pageText = joinPdfTextItems(textContent.items);
+
+        if (pageText.length === 0) {
+          emptyPages += 1;
+        } else {
+          totalChars += pageText.length;
+          units.push({
+            text: pageText,
+            kind: "page",
+            index: pageNum
+          });
+        }
+      }
+    } catch (_pageErr) {
+      return {
+        status: "failed",
+        statusReason: signal && signal.aborted ? "Timed out" : "Failed while reading PDF pages.",
+        units: [],
+        pageCount: totalPages,
+        warnings,
+        timings: { fileReadMs, parseMs: Date.now() - parseStart }
+      };
+    }
+
+    if (emptyPages > 0 && emptyPages < pagesToProcess) {
+      warnings.push("some_pages_empty");
+    }
+
+    const parseMs = Date.now() - parseStart;
+    const avgCharsPerPage = pagesToProcess > 0 ? totalChars / pagesToProcess : 0;
+    if (avgCharsPerPage < LOW_TEXT_AVG_CHARS_PER_PAGE || totalChars < LOW_TEXT_TOTAL_CHARS) {
+      return {
+        status: "low_text",
+        statusReason: "Looks like a scanned PDF. No OCR yet.",
+        units,
+        pageCount: totalPages,
+        warnings,
+        timings: { fileReadMs, parseMs }
+      };
+    }
+
     return {
-      status: "failed",
-      statusReason: "Failed while reading PDF pages.",
-      units: [],
+      units,
       pageCount: totalPages,
-      warnings
+      warnings,
+      timings: { fileReadMs, parseMs }
     };
   } finally {
-    if (doc && typeof doc.cleanup === "function") {
-      try {
-        await doc.cleanup();
-      } catch (_) {}
+    if (signal) {
+      signal.removeEventListener("abort", onAbort);
+    }
+    if (doc) {
+      if (typeof doc.cleanup === "function") {
+        try {
+          await doc.cleanup();
+        } catch (_) {}
+      }
+      if (typeof doc.destroy === "function") {
+        try {
+          await doc.destroy();
+        } catch (_) {}
+      }
     }
     if (loadingTask && typeof loadingTask.destroy === "function") {
       try {
@@ -161,27 +278,6 @@ async function extract(input) {
       } catch (_) {}
     }
   }
-
-  if (emptyPages > 0 && emptyPages < pagesToProcess) {
-    warnings.push("some_pages_empty");
-  }
-
-  const avgCharsPerPage = pagesToProcess > 0 ? totalChars / pagesToProcess : 0;
-  if (avgCharsPerPage < LOW_TEXT_AVG_CHARS_PER_PAGE || totalChars < LOW_TEXT_TOTAL_CHARS) {
-    return {
-      status: "low_text",
-      statusReason: "Looks like a scanned PDF. No OCR yet.",
-      units,
-      pageCount: totalPages,
-      warnings
-    };
-  }
-
-  return {
-    units,
-    pageCount: totalPages,
-    warnings
-  };
 }
 
 module.exports = {

@@ -87,7 +87,10 @@ function splitMarkdownSections(markdownText, fallbackTitle = "Document") {
  * Rejects files containing NUL bytes as binary content and splits Markdown by headings.
  */
 async function extract(input) {
+  const readStart = Date.now();
   const buffer = input.buffer || (await fs.promises.readFile(input.filePath));
+  const fileReadMs = input.buffer ? 0 : Date.now() - readStart;
+  const parseStart = Date.now();
 
   // Reject binary payloads masquerading as text
   if (buffer.includes(0)) {
@@ -95,7 +98,8 @@ async function extract(input) {
       status: "failed",
       statusReason: "Binary content",
       units: [],
-      warnings: []
+      warnings: [],
+      timings: { fileReadMs, parseMs: Date.now() - parseStart }
     };
   }
 
@@ -113,14 +117,16 @@ async function extract(input) {
     const units = splitMarkdownSections(text, baseName);
     return {
       units,
-      warnings: []
+      warnings: [],
+      timings: { fileReadMs, parseMs: Date.now() - parseStart }
     };
   }
 
   const trimmed = text.trim();
   return {
     units: trimmed ? [{ text: trimmed, kind: "file", index: null }] : [],
-    warnings: []
+    warnings: [],
+    timings: { fileReadMs, parseMs: Date.now() - parseStart }
   };
 }
 

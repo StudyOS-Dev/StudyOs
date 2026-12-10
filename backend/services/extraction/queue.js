@@ -10,23 +10,27 @@ function createQueue(workerFn, concurrency = DEFAULT_CONCURRENCY) {
   let activeCount = 0;
 
   function drain() {
-    while (activeCount < concurrency && pendingIds.length > 0) {
-      const id = pendingIds.shift();
-      queuedSet.delete(id);
-      activeCount += 1;
+    try {
+      while (activeCount < concurrency && pendingIds.length > 0) {
+        const id = pendingIds.shift();
+        queuedSet.delete(id);
+        activeCount += 1;
 
-      Promise.resolve()
-        .then(() => workerFn(id))
-        .catch((err) => {
-          console.error("StudyOS Extraction Queue: Unhandled worker error:", {
-            extractionId: id,
-            error: err && err.message ? err.message : String(err)
+        Promise.resolve()
+          .then(() => workerFn(id))
+          .catch((err) => {
+            console.error("StudyOS Extraction Queue: Unhandled worker error:", {
+              extractionId: id,
+              error: err && err.message ? err.message : String(err)
+            });
+          })
+          .finally(() => {
+            activeCount = Math.max(0, activeCount - 1);
+            setImmediate(drain);
           });
-        })
-        .finally(() => {
-          activeCount -= 1;
-          drain();
-        });
+      }
+    } catch (drainErr) {
+      console.error("StudyOS Extraction Queue: Drain error:", drainErr && drainErr.message ? drainErr.message : drainErr);
     }
   }
 

@@ -127,7 +127,10 @@ async function resolveNotesPathForSlide(zip, slideNumber) {
  * Enforces slide count and per-XML entry size caps without writing zip contents to disk.
  */
 async function extract(input) {
+  const readStart = Date.now();
   const rawBuffer = input.buffer || (await fs.promises.readFile(input.filePath));
+  const fileReadMs = input.buffer ? 0 : Date.now() - readStart;
+  const parseStart = Date.now();
 
   let zip;
   try {
@@ -138,7 +141,8 @@ async function extract(input) {
       statusReason: "Presentation file is corrupted or unreadable.",
       units: [],
       slideCount: 0,
-      warnings: []
+      warnings: [],
+      timings: { fileReadMs, parseMs: Date.now() - parseStart }
     };
   }
 
@@ -211,14 +215,16 @@ async function extract(input) {
       statusReason: "No readable text found in presentation slides.",
       units: [],
       slideCount: totalSlides,
-      warnings
+      warnings,
+      timings: { fileReadMs, parseMs: Date.now() - parseStart }
     };
   }
 
   return {
     units,
     slideCount: totalSlides,
-    warnings
+    warnings,
+    timings: { fileReadMs, parseMs: Date.now() - parseStart }
   };
 }
 

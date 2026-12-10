@@ -1,18 +1,28 @@
-const fs = require("fs");
-const path = require("path");
 const express = require("express");
 const mongoose = require("mongoose");
+const { z } = require("zod");
 const FlashcardDeck = require("../models/FlashcardDeck");
 const { VALID_CARD_STATUSES, VALID_COLOR_THEMES } = require("../models/FlashcardDeck");
 const Folder = require("../models/Folder");
 const Conversation = require("../models/Conversation");
-const Note = require("../models/Note");
-const Resource = require("../models/Resource");
 const { requireApiAuth } = require("../middleware/auth");
+const { aiPerMinuteLimiter, aiPerDayLimiter } = require("../middleware/aiRateLimit");
+const { aiConfig, isAiConfigured, isAiDebugEnabled } = require("../config/ai");
+const { buildContext } = require("../services/ai/contextBuilder");
+const { AiServiceError } = require("../services/ai/gemini");
 const { generateFlashcardDeckPayload } = require("../services/flashcardGenerator");
 
 const router = express.Router();
-const UPLOAD_DIR = path.resolve(__dirname, "../uploads/resources");
+
+const generateDeckBodySchema = z.object({
+  conversationId: z.string().trim().nullable().optional(),
+  folderId: z.string().trim().nullable().optional(),
+  prompt: z.string().max(8000).optional(),
+  topic: z.string().max(200).optional(),
+  subject: z.string().max(80).optional(),
+  materialText: z.string().max(50000).optional(),
+  count: z.coerce.number().int().min(3).max(30).optional()
+});
 
 router.use(requireApiAuth);
 
@@ -273,12 +283,32 @@ router.post("/", async (req, res, next) => {
 
 /**
  * POST /api/flashcards/generate
- * Generate a flashcard deck from an existing AI conversation or from a topic / study material.
+ * Generate a flashcard deck from an existing AI conversation (using Phase 1 extractions)
+ * or from a topic / study material via services/ai/gemini.js.
  */
-router.post("/generate", async (req, res, next) => {
+router.post("/generate", aiPerMinuteLimiter, aiPerDayLimiter, async (req, res, next) => {
+  const startMs = Date.now();
+  const userId = req.session.user.id;
+  const abortController = new AbortController();
+
+  const onClose = () => {
+    if (!res.writableEnded) {
+      abortController.abort();
+    }
+  };
+  res.on("close", onClose);
+
   try {
-    const userId = req.session.user.id;
-    const { conversationId, folderId, prompt, topic, subject, materialText, count } = req.body || {};
+    const parsedBody = generateDeckBodySchema.safeParse(req.body || {});
+    if (!parsedBody.success) {
+      const firstIssue = parsedBody.error.issues[0];
+      return res.status(400).json({
+        code: "VALIDATION_ERROR",
+        message: firstIssue?.message || "Invalid request payload."
+      });
+    }
+
+    const { conversationId, folderId, prompt, topic, subject, materialText, count } = parsedBody.data;
 
     const hasPrompt = typeof prompt === "string" && prompt.trim().length > 0;
     const hasTopic = typeof topic === "string" && topic.trim().length > 0;
@@ -286,7 +316,15 @@ router.post("/generate", async (req, res, next) => {
 
     if (!conversationId && !hasPrompt && !hasTopic && !hasMaterial) {
       return res.status(400).json({
+        code: "VALIDATION_ERROR",
         message: "Provide a conversationId, topic, prompt, or study material to generate flashcards."
+      });
+    }
+
+    if (!isAiConfigured()) {
+      return res.status(503).json({
+        code: "AI_NOT_CONFIGURED",
+        message: "AI features are not configured on this server."
       });
     }
 
@@ -295,7 +333,8 @@ router.post("/generate", async (req, res, next) => {
     let resolvedConversationId = null;
     let resolvedConversationTitle = "";
     let conversationMessages = [];
-    let attachedNotes = [];
+    let sourcesText = "";
+    let inlineParts = [];
 
     if (conversationId) {
       if (!isValidObjectId(String(conversationId))) {
@@ -317,35 +356,14 @@ router.post("/generate", async (req, res, next) => {
         }
       }
 
-      // Load attached note/text resource context if present
-      if (Array.isArray(conversation.attachments) && conversation.attachments.length > 0) {
-        const noteIds = conversation.attachments
-          .filter((a) => a.type === "note" && a.itemId)
-          .map((a) => a.itemId);
-        if (noteIds.length > 0) {
-          attachedNotes = await Note.find({ _id: { $in: noteIds }, owner: userId }).select("title content");
-        }
-
-        const textResourceIds = conversation.attachments
-          .filter((a) => a.type === "resource" && a.itemId && /\.(txt|md)$/i.test(a.name || ""))
-          .map((a) => a.itemId)
-          .filter((id) => isValidObjectId(id));
-        if (textResourceIds.length > 0) {
-          const resources = await Resource.find({ _id: { $in: textResourceIds }, owner: userId });
-          for (const resDoc of resources) {
-            try {
-              const safeName = path.basename(resDoc.storageFilename || "");
-              const filePath = path.resolve(UPLOAD_DIR, safeName);
-              if (filePath.startsWith(UPLOAD_DIR + path.sep) && fs.existsSync(filePath)) {
-                const rawText = await fs.promises.readFile(filePath, "utf8");
-                attachedNotes.push({ title: resDoc.name, content: rawText.slice(0, 8000) });
-              }
-            } catch (_) {
-              // Non-fatal if resource file unavailable
-            }
-          }
-        }
-      }
+      // Ground flashcards in Phase 1 extracted chunks (PDF, PPTX/PPSX, TXT, MD, Notes) + inline images/low-text PDFs
+      const contextResult = await buildContext({
+        owner: userId,
+        conversation,
+        question: prompt || topic || "Generate study flashcards"
+      });
+      sourcesText = contextResult.sourcesText;
+      inlineParts = contextResult.inlineParts;
     } else if (folderId) {
       if (!isValidObjectId(String(folderId))) {
         return res.status(400).json({ message: "Invalid folder ID format." });
@@ -367,7 +385,10 @@ router.post("/generate", async (req, res, next) => {
       folderName: resolvedFolderName,
       conversationTitle: resolvedConversationTitle,
       conversationMessages,
-      attachedNotes
+      sourcesText,
+      inlineParts,
+      throwOnUnconfigured: true,
+      signal: abortController.signal
     });
 
     const deck = new FlashcardDeck({
@@ -384,6 +405,20 @@ router.post("/generate", async (req, res, next) => {
 
     await deck.save();
 
+    console.log(
+      JSON.stringify({
+        event: "ai_flashcards_generate",
+        userId: String(userId),
+        deckId: deck._id.toString(),
+        model: generated.modelUsed || aiConfig.geminiModel,
+        cardCount: deck.cards.length,
+        promptTokens: generated.usage?.promptTokens ?? 0,
+        outputTokens: generated.usage?.outputTokens ?? 0,
+        latencyMs: Date.now() - startMs,
+        status: "ok"
+      })
+    );
+
     const deckJson = deck.toJSON();
     deckJson.folderName = resolvedFolderName || null;
 
@@ -392,7 +427,29 @@ router.post("/generate", async (req, res, next) => {
       deck: deckJson
     });
   } catch (error) {
+    if (error instanceof AiServiceError) {
+      console.log(
+        JSON.stringify({
+          event: "ai_flashcards_generate",
+          userId: String(userId),
+          model: error.modelUsed || aiConfig.geminiModel,
+          upstreamStatus: error.upstreamStatus ?? null,
+          latencyMs: Date.now() - startMs,
+          status: error.code
+        })
+      );
+      const errorBody = {
+        code: error.code,
+        message: error.message
+      };
+      if (isAiDebugEnabled() && error.providerDebug) {
+        errorBody.debug = error.providerDebug;
+      }
+      return res.status(error.status).json(errorBody);
+    }
     next(error);
+  } finally {
+    res.removeListener("close", onClose);
   }
 });
 

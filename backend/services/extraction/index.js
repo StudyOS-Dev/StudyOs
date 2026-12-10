@@ -16,7 +16,7 @@ const noteExtractor = require("./extractors/note");
 const EXTRACTOR_VERSION = 1;
 const MAX_EXTRACT_CHARS = 1_500_000;
 const EXTRACTION_TIMEOUT_MS = 60_000;
-const STALE_PROCESSING_MS = 5 * 60 * 1000; // 5 minutes
+const STALE_PROCESSING_MS = 90_000; // 90s (safely above 60s extraction timeout)
 const UPLOAD_DIR = path.resolve(__dirname, "../../uploads/resources");
 
 const VISION_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp"]);
@@ -55,14 +55,20 @@ async function computeSourceFingerprint(sourceType, sourceDoc) {
 /**
  * Runs a promise with a strict upper-bound timeout to prevent hung parsers from stalling workers.
  */
-function runWithTimeout(promise, timeoutMs) {
+function runWithTimeout(promise, timeoutMs, abortController = null) {
   let timerId = null;
   const timeoutPromise = new Promise((_, reject) => {
     timerId = setTimeout(() => {
+      if (abortController && !abortController.signal.aborted) {
+        abortController.abort(new Error("Timed out"));
+      }
       const err = new Error("Timed out");
       err.code = "EXTRACTION_TIMEOUT";
       reject(err);
     }, timeoutMs);
+    if (typeof timerId.unref === "function") {
+      timerId.unref();
+    }
   });
 
   return Promise.race([promise, timeoutPromise]).finally(() => {
@@ -73,7 +79,7 @@ function runWithTimeout(promise, timeoutMs) {
 /**
  * Executes the extraction pipeline for a single resource document without touching the DB.
  */
-async function runResourceExtraction(resource) {
+async function runResourceExtraction(resource, signal = null) {
   const ext = path.extname(resource.storageFilename || resource.originalName || resource.name || "").toLowerCase();
 
   if (ext === ".ppt") {
@@ -116,13 +122,13 @@ async function runResourceExtraction(resource) {
   }
 
   if (TEXT_EXTENSIONS.has(ext)) {
-    return textExtractor.extract({ filePath, ext, name: resource.name });
+    return textExtractor.extract({ filePath, ext, name: resource.name, signal });
   }
   if (ext === ".pdf") {
-    return pdfExtractor.extract({ filePath, name: resource.name });
+    return pdfExtractor.extract({ filePath, name: resource.name, signal });
   }
   if (PPTX_EXTENSIONS.has(ext)) {
-    return pptxExtractor.extract({ filePath, name: resource.name });
+    return pptxExtractor.extract({ filePath, name: resource.name, signal });
   }
 
   return {
@@ -138,14 +144,18 @@ async function runResourceExtraction(resource) {
  * updating the summary metadata document. Never throws unhandled rejections.
  */
 async function processExtractionJob(extractionId) {
+  const jobStartMs = Date.now();
   let claimedJob = null;
+  const abortController = new AbortController();
+
   try {
     claimedJob = await ResourceExtraction.findOneAndUpdate(
       { _id: extractionId, status: "pending" },
       {
         $set: {
           status: "processing",
-          processingStartedAt: new Date()
+          processingStartedAt: new Date(),
+          errorMessage: ""
         },
         $inc: { attempts: 1 }
       },
@@ -163,6 +173,7 @@ async function processExtractionJob(extractionId) {
       let mimeType = claimedJob.mimeType || "";
       let sourceFingerprint = claimedJob.sourceFingerprint || "";
       let extractResult = null;
+      let noteParseMs = 0;
 
       if (claimedJob.sourceType === "resource") {
         sourceDoc = await Resource.findOne({
@@ -182,7 +193,7 @@ async function processExtractionJob(extractionId) {
           sourceName = sourceDoc.name || "";
           mimeType = sourceDoc.mimeType || "";
           sourceFingerprint = `${sourceDoc.size}:${sourceDoc.storageFilename}`;
-          extractResult = await runResourceExtraction(sourceDoc);
+          extractResult = await runResourceExtraction(sourceDoc, abortController.signal);
         }
       } else {
         sourceDoc = await Note.findOne({
@@ -203,10 +214,15 @@ async function processExtractionJob(extractionId) {
           folderId = sourceDoc.folder || null;
           sourceName = sourceDoc.title || "Untitled Note";
           mimeType = "text/html";
+          const noteStart = Date.now();
           extractResult = await noteExtractor.extract(sourceDoc);
+          noteParseMs = Date.now() - noteStart;
           sourceFingerprint = extractResult.fingerprint || "";
         }
       }
+
+      const fileReadMs = extractResult.timings?.fileReadMs ?? 0;
+      const parserMs = extractResult.timings?.parseMs ?? noteParseMs;
 
       const warnings = Array.isArray(extractResult.warnings) ? [...extractResult.warnings] : [];
       const shouldChunk =
@@ -214,9 +230,11 @@ async function processExtractionJob(extractionId) {
         extractResult.status !== "unsupported" &&
         extractResult.status !== "vision_only";
 
+      const chunkStart = Date.now();
       const chunkResult = shouldChunk
         ? chunkUnits(extractResult.units || [], { maxTotalChars: MAX_EXTRACT_CHARS })
         : { chunks: [], charCount: 0, tokenEstimate: 0, truncated: false };
+      const chunkingMs = Date.now() - chunkStart;
 
       if (chunkResult.truncated && !warnings.includes("truncated")) {
         warnings.push("truncated");
@@ -230,6 +248,9 @@ async function processExtractionJob(extractionId) {
         statusReason = statusReason || "No readable text found.";
       }
 
+      const errorMessage = finalStatus === "failed" ? (statusReason || "Extraction failed.") : "";
+
+      const dbStart = Date.now();
       // Replace chunks in strict order: delete old -> insert new -> update metadata doc
       await ExtractionChunk.deleteMany({ extraction: claimedJob._id });
 
@@ -258,6 +279,7 @@ async function processExtractionJob(extractionId) {
             mimeType,
             status: finalStatus,
             statusReason,
+            errorMessage,
             extractorVersion: EXTRACTOR_VERSION,
             sourceFingerprint,
             pageCount: extractResult.pageCount || 0,
@@ -270,25 +292,45 @@ async function processExtractionJob(extractionId) {
           }
         }
       );
+      const dbSaveMs = Date.now() - dbStart;
+
+      console.log(
+        JSON.stringify({
+          event: "extraction_timing",
+          extractionId: claimedJob._id.toString(),
+          sourceType: claimedJob.sourceType,
+          status: finalStatus,
+          fileReadMs,
+          parserMs,
+          chunkingMs,
+          dbSaveMs,
+          totalMs: Date.now() - jobStartMs,
+          chunkCount: chunkResult.chunks.length
+        })
+      );
     })();
 
-    await runWithTimeout(workPromise, EXTRACTION_TIMEOUT_MS);
+    await runWithTimeout(workPromise, EXTRACTION_TIMEOUT_MS, abortController);
   } catch (err) {
     const idForLog = claimedJob ? claimedJob._id.toString() : String(extractionId);
     console.error("StudyOS Extraction: Job failed", {
       extractionId: idForLog,
+      totalMs: Date.now() - jobStartMs,
       error: err && err.message ? err.message : String(err)
     });
 
     if (claimedJob) {
       try {
-        const reason = err && err.message === "Timed out" ? "Timed out" : "Extraction failed.";
+        const reason = err && err.message === "Timed out"
+          ? "Timed out after 60s."
+          : (err && err.message ? String(err.message).slice(0, 240) : "Extraction failed.");
         await ResourceExtraction.updateOne(
           { _id: claimedJob._id },
           {
             $set: {
               status: "failed",
-              statusReason: reason
+              statusReason: reason,
+              errorMessage: reason
             }
           }
         );
@@ -349,7 +391,12 @@ async function enqueueExtraction({ owner, sourceType, sourceId, force = false })
       return existing;
     }
     if (existing.status === "processing") {
-      return existing;
+      const startedMs = existing.processingStartedAt
+        ? new Date(existing.processingStartedAt).getTime()
+        : 0;
+      if (startedMs && Date.now() - startedMs <= STALE_PROCESSING_MS) {
+        return existing;
+      }
     }
     if (existing.status === "pending" && isSameSource) {
       queue.enqueue(existing._id.toString());
@@ -365,6 +412,7 @@ async function enqueueExtraction({ owner, sourceType, sourceId, force = false })
       mimeType,
       status: "pending",
       statusReason: "",
+      errorMessage: "",
       extractorVersion: EXTRACTOR_VERSION,
       sourceFingerprint: fingerprint,
       processingStartedAt: null
@@ -451,15 +499,22 @@ async function getOrCreateExtraction({ owner, sourceType, sourceId }) {
 }
 
 /**
- * Recovers extractions stuck in 'processing' for >5 minutes (and any pending leftovers) on boot.
+ * Recovers extractions stuck in 'processing' (all on startup, or older than 90s during runtime)
+ * and re-enqueues pending leftovers.
  */
-async function recoverStaleExtractions() {
+async function recoverStaleExtractions({ recoverAllProcessingOnBoot = false } = {}) {
   try {
-    const staleCutoff = new Date(Date.now() - STALE_PROCESSING_MS);
-    const staleDocs = await ResourceExtraction.find({
-      status: "processing",
-      processingStartedAt: { $lt: staleCutoff }
-    })
+    const staleFilter = recoverAllProcessingOnBoot
+      ? { status: "processing" }
+      : {
+          status: "processing",
+          $or: [
+            { processingStartedAt: null },
+            { processingStartedAt: { $lt: new Date(Date.now() - STALE_PROCESSING_MS) } }
+          ]
+        };
+
+    const staleDocs = await ResourceExtraction.find(staleFilter)
       .select("_id")
       .lean();
 
@@ -482,6 +537,40 @@ async function recoverStaleExtractions() {
     return staleDocs.length + pendingDocs.length;
   } catch (err) {
     console.error("StudyOS Extraction: Startup recovery error:", err && err.message ? err.message : err);
+    return 0;
+  }
+}
+
+/**
+ * Recovers any folder-scoped extractions stuck in 'processing' beyond STALE_PROCESSING_MS
+ * or sitting in 'pending' without an active worker.
+ */
+async function recoverStaleExtractionsForFolder(owner, folderId) {
+  try {
+    const staleCutoff = new Date(Date.now() - STALE_PROCESSING_MS);
+    const staleDocs = await ResourceExtraction.find({
+      owner,
+      folder: folderId,
+      status: "processing",
+      $or: [
+        { processingStartedAt: null },
+        { processingStartedAt: { $lt: staleCutoff } }
+      ]
+    })
+      .select("_id")
+      .lean();
+
+    if (staleDocs.length > 0) {
+      const staleIds = staleDocs.map((d) => d._id);
+      await ResourceExtraction.updateMany(
+        { _id: { $in: staleIds }, status: "processing" },
+        { $set: { status: "pending", processingStartedAt: null } }
+      );
+      staleIds.forEach((id) => queue.enqueue(id.toString()));
+    }
+    return staleDocs.length;
+  } catch (err) {
+    console.error("StudyOS Extraction: Folder stale recovery error:", err && err.message ? err.message : err);
     return 0;
   }
 }
@@ -532,6 +621,7 @@ module.exports = {
   enqueueExtraction,
   getOrCreateExtraction,
   recoverStaleExtractions,
+  recoverStaleExtractionsForFolder,
   deleteExtractionsForResource,
   deleteExtractionsForNote,
   deleteExtractionsForFolder,

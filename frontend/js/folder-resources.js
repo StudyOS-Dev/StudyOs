@@ -166,8 +166,12 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     function scheduleExtractionPollIfNeeded() {
         clearExtractionPolling();
-        if (!folderId || extractionPollCount >= EXTRACTION_MAX_POLLS) return;
+        if (!folderId) return;
         if (!hasPendingExtractions()) return;
+        if (extractionPollCount >= EXTRACTION_MAX_POLLS) {
+            updateAllExtractionChips();
+            return;
+        }
 
         extractionPollTimer = setTimeout(async () => {
             extractionPollCount += 1;
@@ -204,6 +208,14 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         const status = info.status;
         if (status === 'pending' || status === 'processing') {
+            if (extractionPollCount >= EXTRACTION_MAX_POLLS) {
+                return `
+                    <button type="button" class="btn-retry-extraction inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/40 transition-colors cursor-pointer" data-resource-id="${escapeHTML(resourceId)}" title="Extraction is taking longer than expected. Click to retry.">
+                        <span class="material-symbols-outlined text-[12px]">refresh</span>
+                        <span>Stalled. Retry</span>
+                    </button>
+                `;
+            }
             return `
                 <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-primary-container/20 text-primary border border-primary-container/40" title="Extracting text for AI">
                     <span class="material-symbols-outlined text-[12px] animate-spin">sync</span>

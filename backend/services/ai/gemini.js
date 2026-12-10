@@ -612,16 +612,26 @@ async function generateSingleModel({
   contents,
   systemInstruction,
   maxOutputTokens,
+  responseMimeType,
+  responseSchema,
   abortSignal
 }) {
+  const requestConfig = {
+    systemInstruction,
+    maxOutputTokens: maxOutputTokens || aiConfig.maxOutputTokens,
+    abortSignal
+  };
+  if (responseMimeType) {
+    requestConfig.responseMimeType = responseMimeType;
+  }
+  if (responseSchema) {
+    requestConfig.responseSchema = responseSchema;
+  }
+
   const response = await client.models.generateContent({
     model,
     contents,
-    config: {
-      systemInstruction,
-      maxOutputTokens: maxOutputTokens || aiConfig.maxOutputTokens,
-      abortSignal
-    }
+    config: requestConfig
   });
 
   const finishReason = response?.candidates?.[0]?.finishReason || null;
@@ -667,7 +677,14 @@ async function generateSingleModel({
  * Non-streaming Gemini generation helper with jittered retries on the primary model
  * and automatic fallback to GEMINI_FALLBACK_MODEL on 503/429/404.
  */
-async function generate({ contents, systemInstruction, maxOutputTokens, signal }) {
+async function generate({
+  contents,
+  systemInstruction,
+  maxOutputTokens,
+  responseMimeType,
+  responseSchema,
+  signal
+}) {
   const client = getClient();
   const normalizedContents = buildGeminiContents(contents);
   const { primaryModel, fallbackModel } = buildModelExecutionPlan();
@@ -688,6 +705,8 @@ async function generate({ contents, systemInstruction, maxOutputTokens, signal }
           contents: normalizedContents,
           systemInstruction,
           maxOutputTokens,
+          responseMimeType,
+          responseSchema,
           abortSignal: combinedSignal
         });
       } catch (err) {
@@ -743,6 +762,8 @@ async function generate({ contents, systemInstruction, maxOutputTokens, signal }
           contents: normalizedContents,
           systemInstruction,
           maxOutputTokens,
+          responseMimeType,
+          responseSchema,
           abortSignal: combinedSignal
         });
       } catch (fallbackErr) {
