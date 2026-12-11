@@ -9,6 +9,8 @@ import NotesToolbar from '../components/notes/NotesToolbar';
 import NotesEditor from '../components/notes/NotesEditor';
 import NotesAIAssistant from '../components/notes/NotesAIAssistant';
 import ConfirmDialog from '../components/common/ConfirmDialog';
+import AppLink from '../components/routing/AppLink';
+import { getRouteHref } from '../config/routes';
 import {
   ConvertToFolderModal,
   InsertImageModal,
@@ -434,7 +436,7 @@ export default function Notes() {
     loadNoteIntoEditor(result.note);
     await refreshDrawerNotes(result.folder.id);
     showToast(`Converted! Note is now inside folder "${result.folder.name}".`, 'success', {
-      linkHref: `/folder-notes.html?id=${encodeURIComponent(result.folder.id)}`,
+      linkHref: getRouteHref('folderNotes', { id: result.folder.id }),
       linkLabel: 'Open Folder Notes →',
     });
   };
@@ -520,12 +522,12 @@ export default function Notes() {
         <div className="max-w-md w-full rounded-2xl bg-[#171f33] border border-[#ffb4ab]/30 p-6 text-center space-y-4">
           <h1 className="font-display text-lg font-bold text-[#ffb4ab]">Unable to Load Notes</h1>
           <p className="text-xs text-[#c4c5d9]">{error}</p>
-          <a
-            href="/library.html"
+          <AppLink
+            to="library"
             className="inline-block px-4 py-2 rounded-xl bg-[#2e5bff] text-white text-xs font-semibold"
           >
             Back to Library
-          </a>
+          </AppLink>
         </div>
       </div>
     );

@@ -189,14 +189,9 @@ function sendReactApp(res) {
 
 // Non-React HTML page groups for server-side access control
 const publicHtmlPages = new Set([
-  "index.html",
-  "verify-email.html",
-  "forgot-password.html",
-  "reset-password.html"
+  "index.html"
 ]);
 const protectedHtmlPages = new Set([
-  "dashboard.html",
-  "library.html",
   "folder.html",
   "folder-notes.html",
   "folder-resources.html"
@@ -245,25 +240,35 @@ app.get(["/signup", "/signup.html"], redirectIfAuthenticated, (req, res) => {
   return sendReactApp(res);
 });
 
-// Public email verification page (redirects to /dashboard.html if already logged in)
+// Public email verification page (React SPA, redirects to /dashboard.html if already logged in)
 app.get(["/verify-email", "/verify-email.html"], redirectIfAuthenticated, (req, res) => {
-  res.sendFile(path.join(FRONTEND_HTML_DIR, "verify-email.html"));
+  return sendReactApp(res);
 });
 
-// Public forgot password page (redirects to /dashboard.html if already logged in)
+// Public forgot password page (React SPA, redirects to /dashboard.html if already logged in)
 app.get(["/forgot-password", "/forgot-password.html"], redirectIfAuthenticated, (req, res) => {
-  res.sendFile(path.join(FRONTEND_HTML_DIR, "forgot-password.html"));
+  return sendReactApp(res);
 });
 
-// Public reset password page (always accessible so reset email links work)
+// Public reset password page (React SPA, always accessible so reset email links work)
 app.get(["/reset-password", "/reset-password.html"], (req, res) => {
   setNoCacheHeaders(res);
-  res.sendFile(path.join(FRONTEND_HTML_DIR, "reset-password.html"));
+  return sendReactApp(res);
 });
 
-// Server-side protected React SPA routes (Notes & Flashcards)
+// Server-side protected React SPA routes (Dashboard, Library, Notes & Flashcards)
 app.get(
-  ["/notes", "/notes.html", "/flashcards", "/flashcards.html", "/flashcards/*splat"],
+  [
+    "/dashboard",
+    "/dashboard.html",
+    "/library",
+    "/library.html",
+    "/notes",
+    "/notes.html",
+    "/flashcards",
+    "/flashcards.html",
+    "/flashcards/*splat"
+  ],
   requireAuth,
   (req, res) => {
     return sendReactApp(res);
@@ -273,10 +278,6 @@ app.get(
 // Server-side protected non-React pages
 app.get(
   [
-    "/dashboard",
-    "/dashboard.html",
-    "/library",
-    "/library.html",
     "/folder",
     "/folder.html",
     "/folder-notes",

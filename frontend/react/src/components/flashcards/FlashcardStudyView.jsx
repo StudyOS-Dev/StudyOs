@@ -20,6 +20,7 @@ import {
 import EditDeckModal from './EditDeckModal';
 import ConfirmDialog from '../common/ConfirmDialog';
 import HeaderUserProfile from '../layout/HeaderUserProfile';
+import AppLink from '../routing/AppLink';
 import {
   fetchFlashcardDeck,
   fetchFolders,
@@ -316,8 +317,9 @@ export default function FlashcardStudyView() {
                 {deck?.folderId && (
                   <>
                     <span className="hidden sm:inline">•</span>
-                    <a
-                      href={`/folder.html?id=${encodeURIComponent(deck.folderId)}`}
+                    <AppLink
+                      to="folder"
+                      query={{ id: deck.folderId }}
                       className="hidden sm:inline-flex items-center gap-1 text-[#b8c3ff] hover:underline"
                     >
                       {deck.conversationId ? (
@@ -326,7 +328,7 @@ export default function FlashcardStudyView() {
                         <FolderOpen className="w-3 h-3" aria-hidden="true" />
                       )}
                       <span>{deck.folderName || 'Source Folder'}</span>
-                    </a>
+                    </AppLink>
                   </>
                 )}
               </div>

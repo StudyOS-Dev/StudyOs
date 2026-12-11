@@ -1,5 +1,5 @@
 import { ChevronLeft, FileText, Folder, Layers, LayoutDashboard, Search } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import AppLink from '../routing/AppLink';
 import NotesList from './NotesList';
 import CreateNoteButton from './CreateNoteButton';
 
@@ -79,27 +79,27 @@ export default function NotesSidebar({
         </div>
 
         <div className="p-3 border-t border-[#434656]/25 text-xs font-semibold flex items-center justify-between bg-[#171f33]/70">
-          <a
-            href="/dashboard.html"
+          <AppLink
+            to="dashboard"
             className="text-[#c4c5d9] hover:text-[#b8c3ff] transition-colors flex items-center gap-1"
           >
             <LayoutDashboard className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Dashboard</span>
-          </a>
-          <a
-            href="/library.html"
+          </AppLink>
+          <AppLink
+            to="library"
             className="text-[#c4c5d9] hover:text-[#b8c3ff] transition-colors flex items-center gap-1"
           >
             <Folder className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Library</span>
-          </a>
-          <Link
-            to="/flashcards.html"
+          </AppLink>
+          <AppLink
+            to="flashcards"
             className="text-[#c4c5d9] hover:text-[#b8c3ff] transition-colors flex items-center gap-1"
           >
             <Layers className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Flashcards</span>
-          </Link>
+          </AppLink>
         </div>
       </aside>
     </>

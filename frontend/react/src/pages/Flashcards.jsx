@@ -18,6 +18,7 @@ import DeckCard from '../components/flashcards/DeckCard';
 import CreateDeckModal from '../components/flashcards/CreateDeckModal';
 import EditDeckModal from '../components/flashcards/EditDeckModal';
 import ConfirmDialog from '../components/common/ConfirmDialog';
+import AppLink from '../components/routing/AppLink';
 import {
   fetchFlashcardsLibrary,
   fetchFolders,
@@ -445,12 +446,12 @@ export default function Flashcards() {
                   <Wand2 className="w-4 h-4" aria-hidden="true" />
                   <span>Generate from Topic</span>
                 </button>
-                <a
-                  href="/library.html"
+                <AppLink
+                  to="library"
                   className="inline-flex items-center gap-2 px-4 py-3 rounded-2xl text-sm font-semibold text-[#c4c5d9] hover:text-white hover:bg-[#171f33]"
                 >
                   <span>Go to Folder Chats</span>
-                </a>
+                </AppLink>
               </div>
             </div>
           ) : filteredDecks.length === 0 ? (

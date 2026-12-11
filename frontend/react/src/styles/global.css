@@ -14,6 +14,33 @@ h1, h2, h3, h4, .font-display {
   font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
 }
 
+/* Material Symbols Outlined base & filled variant (matches legacy HTML pages) */
+.material-symbols-outlined {
+  font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+}
+
+.material-symbols-outlined.filled {
+  font-variation-settings: 'FILL' 1;
+}
+
+/* Legacy-ported shared styles */
+.glass-panel {
+  background: rgba(19, 27, 46, 0.72);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(67, 70, 86, 0.35);
+}
+
+.neural-grid {
+  background-color: #0b1326;
+  background-image:
+    radial-gradient(circle at 10% 15%, rgba(46, 91, 255, 0.08) 0%, transparent 45%),
+    radial-gradient(circle at 90% 85%, rgba(184, 195, 255, 0.05) 0%, transparent 45%),
+    linear-gradient(to right, rgba(67, 70, 86, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(67, 70, 86, 0.08) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 36px 36px, 36px 36px;
+}
+
 /* Custom sleek scrollbar matching StudyOS */
 ::-webkit-scrollbar {
   width: 8px;

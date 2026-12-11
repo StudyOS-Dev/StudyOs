@@ -1,12 +1,15 @@
 import { useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { LogIn, Loader2 } from 'lucide-react';
+import AppLink from '../components/routing/AppLink';
 import AuthLayout from '../components/auth/AuthLayout';
 import PasswordField from '../components/auth/PasswordField';
 import { getAuthProviders, login as loginRequest } from '../services/authService';
+import { getRouteHref } from '../config/routes';
 import { useAuth } from '../hooks/useAuth';
 
 export default function Login() {
+  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { user, loading: authLoading, setUser } = useAuth();
 
@@ -24,9 +27,9 @@ export default function Login() {
   // Redirect if already logged in via active server session
   useEffect(() => {
     if (!authLoading && user) {
-      window.location.replace('/dashboard.html');
+      navigate(getRouteHref('dashboard'), { replace: true });
     }
-  }, [authLoading, user]);
+  }, [authLoading, user, navigate]);
 
   // Handle query banners (email verification, password reset, OAuth failure)
   useEffect(() => {
@@ -73,13 +76,13 @@ export default function Login() {
       const data = await loginRequest(cleanIdentifier, password);
       localStorage.setItem('currentUser', JSON.stringify(data.user));
       setUser(data.user);
-      window.location.href = '/dashboard.html';
+      navigate(getRouteHref('dashboard'));
     } catch (err) {
       if (err.status === 403 && err.data && err.data.code === 'EMAIL_NOT_VERIFIED') {
         setError(err.message || 'Please verify your email address before logging in.');
         const targetEmail = err.data.email || cleanIdentifier;
         setTimeout(() => {
-          window.location.href = `/verify-email.html?email=${encodeURIComponent(targetEmail)}`;
+          navigate(getRouteHref('verifyEmail', { email: targetEmail }));
         }, 900);
         return;
       }
@@ -146,12 +149,12 @@ export default function Login() {
             >
               Password
             </label>
-            <a
-              href="/forgot-password.html"
+            <AppLink
+              to="forgotPassword"
               className="text-[13px] text-[#b8c3ff] hover:text-[#dde1ff] transition-colors no-underline"
             >
               Forgot password?
-            </a>
+            </AppLink>
           </div>
           <PasswordField
             id="login-password"
@@ -233,12 +236,12 @@ export default function Login() {
       </div>
 
       <div className="text-center">
-        <Link
-          to="/signup.html"
+        <AppLink
+          to="signup"
           className="text-sm text-[#b8c3ff] hover:text-[#dde1ff] font-semibold no-underline transition-colors"
         >
           Create a free account →
-        </Link>
+        </AppLink>
       </div>
     </AuthLayout>
   );

@@ -1,9 +1,12 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Zap, Loader2 } from 'lucide-react';
+import AppLink from '../components/routing/AppLink';
 import AuthLayout from '../components/auth/AuthLayout';
 import PasswordField from '../components/auth/PasswordField';
+import PasswordStrengthMeter from '../components/auth/PasswordStrengthMeter';
 import { getAuthProviders, signup as signupRequest } from '../services/authService';
+import { getRouteHref } from '../config/routes';
 import { useAuth } from '../hooks/useAuth';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -11,6 +14,7 @@ const USERNAME_REGEX = /^[a-zA-Z0-9_]{3,20}$/;
 const PASSWORD_REGEX = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^a-zA-Z\d\s]).{8,}$/;
 
 export default function Signup() {
+  const navigate = useNavigate();
   const { user, loading: authLoading, setUser } = useAuth();
 
   const [name, setName] = useState('');
@@ -29,9 +33,9 @@ export default function Signup() {
 
   useEffect(() => {
     if (!authLoading && user) {
-      window.location.replace('/dashboard.html');
+      navigate(getRouteHref('dashboard'), { replace: true });
     }
-  }, [authLoading, user]);
+  }, [authLoading, user, navigate]);
 
   useEffect(() => {
     let mounted = true;
@@ -46,19 +50,6 @@ export default function Signup() {
       mounted = false;
     };
   }, []);
-
-  const strengthScore = useMemo(() => {
-    if (!password) return 0;
-    let score = 0;
-    if (password.length >= 8) score++;
-    if (/[A-Z]/.test(password) && /[a-z]/.test(password)) score++;
-    if (/\d/.test(password)) score++;
-    if (/[^a-zA-Z\d\s]/.test(password)) score++;
-    return score;
-  }, [password]);
-
-  const strengthColor =
-    strengthScore <= 1 ? 'bg-[#ffb4ab]' : strengthScore <= 2 ? 'bg-[#febc2e]' : 'bg-[#34d399]';
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -106,7 +97,7 @@ export default function Signup() {
       if (data.needsVerification) {
         const targetEmail = data.email || cleanEmail;
         setStatusLabel('Code sent! Redirecting...');
-        window.location.href = `/verify-email.html?email=${encodeURIComponent(targetEmail)}&sent=1`;
+        navigate(getRouteHref('verifyEmail', { email: targetEmail, sent: 1 }));
         return;
       }
 
@@ -115,7 +106,7 @@ export default function Signup() {
         setUser(data.user);
       }
       setStatusLabel('Account created! Redirecting...');
-      window.location.href = '/dashboard.html';
+      navigate(getRouteHref('dashboard'));
     } catch (err) {
       setError(err.message || 'Signup failed. Please try again.');
       setSubmitting(false);
@@ -220,19 +211,7 @@ export default function Signup() {
             onChange={(e) => setPassword(e.target.value)}
             autoComplete="new-password"
           />
-          <div className="flex gap-1 mt-2" aria-hidden="true">
-            {[1, 2, 3, 4].map((step) => (
-              <div
-                key={step}
-                className={`h-[3px] flex-1 rounded-sm transition-colors duration-300 ${
-                  strengthScore >= step ? strengthColor : 'bg-[#434656]/50'
-                }`}
-              />
-            ))}
-          </div>
-          <p className="text-xs text-[#8e90a2] mt-1.5">
-            Min. 8 chars with uppercase, lowercase, number, and special character.
-          </p>
+          <PasswordStrengthMeter password={password} />
         </div>
 
         <div className="mb-4">
@@ -320,12 +299,12 @@ export default function Signup() {
       </div>
 
       <div className="text-center">
-        <Link
-          to="/login.html"
+        <AppLink
+          to="login"
           className="text-sm text-[#b8c3ff] hover:text-[#dde1ff] font-semibold no-underline transition-colors"
         >
           Log in instead →
-        </Link>
+        </AppLink>
       </div>
     </AuthLayout>
   );
