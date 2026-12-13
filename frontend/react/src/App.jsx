@@ -161,11 +161,46 @@ export default function App() {
               </ProtectedRoute>
             }
           />
-          <Route path="/notes" element={<Notes />} />
-          <Route path="/notes.html" element={<Notes />} />
-          <Route path="/flashcards" element={<Flashcards />} />
-          <Route path="/flashcards.html" element={<Flashcards />} />
-          <Route path="/flashcards/study/:deckId" element={<FlashcardStudyView />} />
+          <Route
+            path="/notes"
+            element={
+              <ProtectedRoute>
+                <Notes />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/notes.html"
+            element={
+              <ProtectedRoute>
+                <Notes />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/flashcards"
+            element={
+              <ProtectedRoute>
+                <Flashcards />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/flashcards.html"
+            element={
+              <ProtectedRoute>
+                <Flashcards />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/flashcards/study/:deckId"
+            element={
+              <ProtectedRoute>
+                <FlashcardStudyView />
+              </ProtectedRoute>
+            }
+          />
           {import.meta.env.DEV && DevShellPlayground && (
             <Route
               path="/__dev/shell"
@@ -186,7 +221,7 @@ export default function App() {
               }
             />
           )}
-          <Route path="*" element={<Navigate to="/flashcards.html" replace />} />
+          <Route path="*" element={<Navigate to="/dashboard" replace />} />
         </Routes>
       </BrowserRouter>
     </AuthProvider>

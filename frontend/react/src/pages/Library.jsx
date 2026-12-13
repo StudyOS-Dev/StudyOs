@@ -163,6 +163,7 @@ export default function Library() {
       </button>
       <button
         type="button"
+        onClick={() => setCreateOpen(true)}
         className="hidden md:flex items-center gap-2 bg-primary text-on-primary px-4 py-2 rounded-lg font-label-md text-label-md hover:bg-primary-container hover:text-on-primary-container transition-colors shadow-[0_0_15px_rgba(46,91,255,0.2)] cursor-pointer"
       >
         <span className="material-symbols-outlined text-[18px]">add</span>
@@ -178,8 +179,7 @@ export default function Library() {
   return (
     <AppShell
       activePage="library"
-      // PLACEHOLDER: static legacy content, wire to real data later
-      primaryAction={{ label: 'New Study Session', onClick: () => {} }}
+      primaryAction={{ label: 'New Study Session', onClick: () => setCreateOpen(true) }}
       headerRightActions={headerRight}
     >
       <LibraryToolbar searchTerm={searchTerm} onSearchChange={setSearchTerm} />

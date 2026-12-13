@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import AppShell from '../components/layout/AppShell';
 import LatestFoldersSection from '../components/dashboard/LatestFoldersSection';
 import {
@@ -6,13 +7,24 @@ import {
   KnowledgeGraphCard,
   RecentChatsSection,
 } from '../components/dashboard/DashboardPlaceholders';
+import { getRouteHref } from '../config/routes';
 import { listFolders } from '../services/foldersService';
 import { useAuth } from '../hooks/useAuth';
 
 export default function Dashboard() {
+  const navigate = useNavigate();
   const { user } = useAuth();
   const [folders, setFolders] = useState([]);
   const [loading, setLoading] = useState(true);
+
+  const handleStartStudySession = () => {
+    const firstFolder = folders[0];
+    if (firstFolder && firstFolder.id) {
+      navigate(getRouteHref('folder', { id: firstFolder.id }));
+      return;
+    }
+    navigate(getRouteHref('library', { create: 1 }));
+  };
 
   useEffect(() => {
     document.title = 'StudyOS Main Dashboard';
@@ -88,8 +100,7 @@ export default function Dashboard() {
   return (
     <AppShell
       activePage="dashboard"
-      // PLACEHOLDER: static legacy content, wire to real data later
-      primaryAction={{ label: 'New Study Session', onClick: () => {} }}
+      primaryAction={{ label: 'New Study Session', onClick: handleStartStudySession }}
       headerLeftContent={headerLeft}
       headerRightActions={headerRight}
     >
@@ -118,6 +129,7 @@ export default function Dashboard() {
               {/* PLACEHOLDER: static legacy content, wire to real data later */}
               <button
                 type="button"
+                onClick={handleStartStudySession}
                 className="relative bg-primary text-on-primary font-label-md text-label-md px-8 py-4 rounded-xl flex items-center gap-3 hover:bg-primary-container hover:text-on-primary-container transition-all shadow-[0_0_20px_rgba(46,91,255,0.3)] hover:shadow-[0_0_30px_rgba(46,91,255,0.5)] active:scale-95 group/btn cursor-pointer"
               >
                 <span className="material-symbols-outlined transition-transform group-hover/btn:rotate-12">

@@ -15,14 +15,13 @@ export default function LatestFoldersSection({ folders, loading }) {
           <span className="material-symbols-outlined text-primary">folder_open</span>
           <span>Latest Folders</span>
         </h2>
-        {/* // PLACEHOLDER: static legacy content, wire to real data later */}
-        <button
-          type="button"
-          className="text-primary hover:text-primary-fixed-dim font-label-md text-label-md transition-colors flex items-center gap-1 cursor-pointer"
+        <AppLink
+          to="library"
+          className="text-primary hover:text-primary-fixed-dim font-label-md text-label-md transition-colors flex items-center gap-1 cursor-pointer no-underline"
         >
           <span>View All</span>
           <span className="material-symbols-outlined text-[18px]">arrow_forward</span>
-        </button>
+        </AppLink>
       </div>
 
       {loading ? (
