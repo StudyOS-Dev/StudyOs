@@ -26,13 +26,6 @@ const FolderNotes = lazy(() => import('./pages/FolderNotes'));
 const FolderResources = lazy(() => import('./pages/FolderResources'));
 const FolderFlashcards = lazy(() => import('./pages/FolderFlashcards'));
 
-const DevShellPlayground = import.meta.env.DEV
-  ? lazy(() => import('./pages/DevShellPlayground'))
-  : null;
-const DevChatRenderPlayground = import.meta.env.DEV
-  ? lazy(() => import('./pages/DevChatRenderPlayground'))
-  : null;
-
 function LegacyHashBridge() {
   const navigate = useNavigate();
 
@@ -223,26 +216,6 @@ export default function App() {
               </ProtectedRoute>
             }
           />
-          {import.meta.env.DEV && DevShellPlayground && (
-            <Route
-              path="/__dev/shell"
-              element={
-                <Suspense fallback={null}>
-                  <DevShellPlayground />
-                </Suspense>
-              }
-            />
-          )}
-          {import.meta.env.DEV && DevChatRenderPlayground && (
-            <Route
-              path="/__dev/chat-render"
-              element={
-                <Suspense fallback={null}>
-                  <DevChatRenderPlayground />
-                </Suspense>
-              }
-            />
-          )}
           <Route path="*" element={<NotFound />} />
         </Routes>
       </BrowserRouter>
