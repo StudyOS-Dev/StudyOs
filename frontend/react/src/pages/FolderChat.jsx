@@ -34,6 +34,7 @@ const QUICK_CHIPS = [
 export default function FolderChat() {
   const [searchParams] = useSearchParams();
   const folderId = searchParams.get('id');
+  const requestedConvId = searchParams.get('conv');
   const toast = useToast();
 
   const [folder, setFolder] = useState(null);
@@ -62,7 +63,10 @@ export default function FolderChat() {
     saveAttachments,
     invalidateConversationMessages,
     applyConversationMessages,
-  } = useConversations(folderId, { onError: handleLoadError });
+  } = useConversations(folderId, {
+    initialConvId: requestedConvId,
+    onError: handleLoadError,
+  });
 
   const {
     isResponding,

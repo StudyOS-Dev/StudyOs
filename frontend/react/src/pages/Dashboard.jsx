@@ -2,19 +2,20 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import AppShell from '../components/layout/AppShell';
 import LatestFoldersSection from '../components/dashboard/LatestFoldersSection';
-import {
-  ActivityOverviewCard,
-  KnowledgeGraphCard,
-  RecentChatsSection,
-} from '../components/dashboard/DashboardPlaceholders';
+import RecentChatsSection from '../components/dashboard/RecentChatsSection';
+import ActivityOverviewCard from '../components/dashboard/ActivityOverviewCard';
+import WorkspaceSummaryCard from '../components/dashboard/WorkspaceSummaryCard';
 import { getRouteHref } from '../config/routes';
 import { listFolders } from '../services/foldersService';
+import { getDashboardSummary } from '../services/dashboardService';
 import { useAuth } from '../hooks/useAuth';
 
 export default function Dashboard() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const [folders, setFolders] = useState([]);
+  const [recentChats, setRecentChats] = useState([]);
+  const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
 
   const handleStartStudySession = () => {
@@ -33,8 +34,17 @@ export default function Dashboard() {
   useEffect(() => {
     let active = true;
 
-    listFolders()
-      .then((list) => {
+    Promise.all([
+      listFolders().catch((err) => {
+        console.error('StudyOS Dashboard: Error fetching folders', err);
+        return [];
+      }),
+      getDashboardSummary().catch((err) => {
+        console.error('StudyOS Dashboard: Error fetching summary', err);
+        return null;
+      }),
+    ])
+      .then(([list, summary]) => {
         if (!active) return;
         const latest = [...list]
           .sort(
@@ -43,10 +53,10 @@ export default function Dashboard() {
           )
           .slice(0, 4);
         setFolders(latest);
-      })
-      .catch((err) => {
-        console.error('StudyOS Dashboard: Error fetching folders', err);
-        if (active) setFolders([]);
+        if (summary) {
+          setStats(summary.stats || null);
+          setRecentChats(Array.isArray(summary.recentChats) ? summary.recentChats : []);
+        }
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -119,10 +129,10 @@ export default function Dashboard() {
                 Ready to dive back in,
                 {user?.name && <span className="block">{user.name}</span>}
               </h1>
-              {/* PLACEHOLDER: static legacy content, wire to real data later */}
               <p className="font-body-lg text-body-lg text-on-surface-variant max-w-2xl">
-                Your personalized AI tutor has analyzed your latest notes and is ready to test your
-                knowledge on Organic Chemistry.
+                {folders[0]?.name
+                  ? `Pick up where you left off in "${folders[0].name}", review flashcards, or organize your latest study notes.`
+                  : 'Create your first subject folder, capture Smart Notes, and generate AI-powered flashcards from your study material.'}
               </p>
             </div>
             <div className="relative z-10 shrink-0">
@@ -142,13 +152,13 @@ export default function Dashboard() {
           </section>
 
           <LatestFoldersSection folders={folders} loading={loading} />
-          <RecentChatsSection />
+          <RecentChatsSection recentChats={recentChats} loading={loading} />
         </div>
 
         {/* Right Column */}
         <div className="lg:col-span-4 space-y-6 mt-12 lg:mt-0">
-          <ActivityOverviewCard />
-          <KnowledgeGraphCard />
+          <ActivityOverviewCard stats={stats} loading={loading} />
+          <WorkspaceSummaryCard stats={stats} loading={loading} />
         </div>
       </div>
     </AppShell>

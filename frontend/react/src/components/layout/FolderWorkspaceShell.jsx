@@ -228,10 +228,10 @@ export default function FolderWorkspaceShell({
           </AppLink>
 
           <AppLink
-            to="flashcards"
-            query={{ folderId: folder.id }}
-            className={`hidden sm:flex ${tabClass(activeTab === 'flashcards')}`}
-            title="Open Flashcards Library"
+            to="folderFlashcards"
+            query={{ id: folder.id }}
+            className={tabClass(activeTab === 'flashcards')}
+            title="Folder Flashcards Workspace"
           >
             <span className="material-symbols-outlined text-[14px]">style</span>
             <span className="hidden lg:inline">Flashcards</span>

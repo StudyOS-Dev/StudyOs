@@ -14,6 +14,7 @@ import ForgotPassword from './pages/ForgotPassword';
 import ResetPassword from './pages/ResetPassword';
 import Notes from './pages/Notes';
 import Flashcards from './pages/Flashcards';
+import NotFound from './pages/NotFound';
 import FlashcardStudyView from './components/flashcards/FlashcardStudyView';
 import ProtectedRoute from './components/routing/ProtectedRoute';
 import { RouteAuthLoading } from './components/routing/RouteRedirect';
@@ -23,6 +24,7 @@ const Library = lazy(() => import('./pages/Library'));
 const FolderChat = lazy(() => import('./pages/FolderChat'));
 const FolderNotes = lazy(() => import('./pages/FolderNotes'));
 const FolderResources = lazy(() => import('./pages/FolderResources'));
+const FolderFlashcards = lazy(() => import('./pages/FolderFlashcards'));
 
 const DevShellPlayground = import.meta.env.DEV
   ? lazy(() => import('./pages/DevShellPlayground'))
@@ -162,6 +164,26 @@ export default function App() {
             }
           />
           <Route
+            path="/folder-flashcards"
+            element={
+              <ProtectedRoute>
+                <Suspense fallback={<RouteAuthLoading />}>
+                  <FolderFlashcards />
+                </Suspense>
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/folder-flashcards.html"
+            element={
+              <ProtectedRoute>
+                <Suspense fallback={<RouteAuthLoading />}>
+                  <FolderFlashcards />
+                </Suspense>
+              </ProtectedRoute>
+            }
+          />
+          <Route
             path="/notes"
             element={
               <ProtectedRoute>
@@ -221,7 +243,7 @@ export default function App() {
               }
             />
           )}
-          <Route path="*" element={<Navigate to="/dashboard" replace />} />
+          <Route path="*" element={<NotFound />} />
         </Routes>
       </BrowserRouter>
     </AuthProvider>

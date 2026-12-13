@@ -71,7 +71,9 @@ function validateNoteContent(content) {
 router.get("/", async (req, res, next) => {
   try {
     const userId = req.session.user.id;
-    const { folderId } = req.query;
+    const { folderId, summary, preview } = req.query;
+    const isSummaryMode =
+      summary === "1" || summary === "true" || preview === "1" || preview === "true";
 
     const query = { owner: userId };
 
@@ -91,6 +93,60 @@ router.get("/", async (req, res, next) => {
 
         query.folder = folderId;
       }
+    }
+
+    if (isSummaryMode) {
+      const notes = await Note.find(query)
+        .select("_id title folder preview wordCount createdAt updatedAt")
+        .sort({ updatedAt: -1 });
+
+      // Lazily backfill preview & wordCount for legacy notes saved before summary fields existed
+      const missingSummaryIds = notes
+        .filter((n) => n.wordCount === undefined || n.preview === undefined)
+        .map((n) => n._id);
+
+      const summaryMap = new Map();
+      if (missingSummaryIds.length > 0) {
+        const legacyDocs = await Note.find({
+          _id: { $in: missingSummaryIds },
+          owner: userId
+        })
+          .select("_id content")
+          .lean();
+
+        const bulkOps = [];
+        for (const doc of legacyDocs) {
+          const computed = Note.extractNoteSummary(doc.content);
+          summaryMap.set(doc._id.toString(), computed);
+          bulkOps.push({
+            updateOne: {
+              filter: { _id: doc._id, owner: userId },
+              update: { $set: { preview: computed.preview, wordCount: computed.wordCount } }
+            }
+          });
+        }
+        if (bulkOps.length > 0) {
+          Note.bulkWrite(bulkOps).catch((err) => {
+            console.warn("StudyOS Notes: Failed background summary backfill:", err.message);
+          });
+        }
+      }
+
+      return res.status(200).json({
+        notes: notes.map((n) => {
+          const json = n.toJSON();
+          const computed = summaryMap.get(json.id);
+          if (computed) {
+            json.preview = computed.preview;
+            json.wordCount = computed.wordCount;
+          } else {
+            json.preview = typeof json.preview === "string" ? json.preview : "";
+            json.wordCount = typeof json.wordCount === "number" ? json.wordCount : 0;
+          }
+          delete json.content;
+          return json;
+        })
+      });
     }
 
     const notes = await Note.find(query).sort({ updatedAt: -1 });

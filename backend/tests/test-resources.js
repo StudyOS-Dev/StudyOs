@@ -404,11 +404,25 @@ async function runTestSuite() {
   assert(pptDisp.startsWith("attachment; filename="), "formatContentDisposition formats presentation download disposition");
   assert(pptDisp.includes("filename*=UTF-8''Midterm%20Review%20(Final).pptx"), "formatContentDisposition safely encodes presentation filename");
 
-  // 26. Frontend ResourcesService presentation category & validation verification
-  const { ResourcesService } = require("../../frontend/js/resources-service.js");
-  assert(ResourcesService.getFileCategory("application/vnd.openxmlformats-officedocument.presentationml.presentation", "lecture.pptx") === "presentation", "ResourcesService categorizes .pptx as presentation");
-  assert(ResourcesService.getFileCategory("application/vnd.ms-powerpoint", "slides.ppt") === "presentation", "ResourcesService categorizes .ppt as presentation");
-  assert(ResourcesService.getFileCategory("application/vnd.openxmlformats-officedocument.presentationml.slideshow", "kiosk.ppsx") === "presentation", "ResourcesService categorizes .ppsx as presentation");
+  // 26. React ResourcesService presentation category & validation verification
+  const resourcesServiceSrc = fs.readFileSync(
+    path.join(__dirname, "../../frontend/react/src/services/resourcesService.js"),
+    "utf8"
+  );
+  const vm = require("vm");
+  const cleanModuleCode = resourcesServiceSrc
+    .replace(/^import\s+.*?;\s*$/gm, "")
+    .replace(/export\s+function\s+/g, "function ")
+    .replace(/export\s+async\s+function\s+/g, "async function ")
+    .replace(/export\s+const\s+/g, "const ")
+    + "\nmoduleExports = { MAX_FILE_SIZE, ALLOWED_EXTENSIONS, getFileCategory, validateFile };";
+  const sandbox = { moduleExports: null, Set, Number, String };
+  vm.runInNewContext(cleanModuleCode, sandbox);
+  const ResourcesService = sandbox.moduleExports;
+
+  assert(ResourcesService.getFileCategory({ type: "application/vnd.openxmlformats-officedocument.presentationml.presentation", name: "lecture.pptx" }) === "presentation", "ResourcesService categorizes .pptx as presentation");
+  assert(ResourcesService.getFileCategory({ type: "application/vnd.ms-powerpoint", name: "slides.ppt" }) === "presentation", "ResourcesService categorizes .ppt as presentation");
+  assert(ResourcesService.getFileCategory({ type: "application/vnd.openxmlformats-officedocument.presentationml.slideshow", name: "kiosk.ppsx" }) === "presentation", "ResourcesService categorizes .ppsx as presentation");
   assert(ResourcesService.ALLOWED_EXTENSIONS.includes(".pptx"), "ResourcesService ALLOWED_EXTENSIONS includes .pptx");
   assert(ResourcesService.ALLOWED_EXTENSIONS.includes(".ppt"), "ResourcesService ALLOWED_EXTENSIONS includes .ppt");
   assert(ResourcesService.ALLOWED_EXTENSIONS.includes(".ppsx"), "ResourcesService ALLOWED_EXTENSIONS includes .ppsx");

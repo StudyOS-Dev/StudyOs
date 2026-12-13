@@ -58,16 +58,20 @@ export async function migrateLocalNotesIfNeeded(userEmail) {
   return migrationPromise;
 }
 
-export async function getAllNotes(userEmail) {
+export async function getAllNotes(userEmail, { summary = false } = {}) {
   await migrateLocalNotesIfNeeded(userEmail);
-  const data = await apiRequest('/api/notes', { method: 'GET' });
+  const qs = summary ? '?summary=1' : '';
+  const data = await apiRequest(`/api/notes${qs}`, { method: 'GET' });
   return Array.isArray(data?.notes) ? data.notes : [];
 }
 
-export async function getNotesByFolder(folderId, userEmail) {
+export async function getNotesByFolder(folderId, userEmail, { summary = false } = {}) {
   await migrateLocalNotesIfNeeded(userEmail);
-  const query = folderId ? `?folderId=${encodeURIComponent(folderId)}` : '';
-  const data = await apiRequest(`/api/notes${query}`, { method: 'GET' });
+  const params = new URLSearchParams();
+  if (folderId) params.set('folderId', folderId);
+  if (summary) params.set('summary', '1');
+  const qs = params.toString();
+  const data = await apiRequest(`/api/notes${qs ? `?${qs}` : ''}`, { method: 'GET' });
   return Array.isArray(data?.notes) ? data.notes : [];
 }
 

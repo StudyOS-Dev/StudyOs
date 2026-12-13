@@ -39,7 +39,7 @@ export default function FolderNotes() {
     setLoading(true);
     setLoadError('');
     try {
-      const list = await notesService.getNotesByFolder(folderId, user?.email);
+      const list = await notesService.getNotesByFolder(folderId, user?.email, { summary: true });
       setNotes(Array.isArray(list) ? list : []);
     } catch (err) {
       console.error('StudyOS: Failed to load folder notes', err);
@@ -76,19 +76,27 @@ export default function FolderNotes() {
     };
   }, [openMenuNoteId]);
 
-  // Precompute safe plain-text previews & word counts once per loaded list
+  // Read server-computed plain-text previews & word counts (falls back cleanly if raw content exists)
   const preparedNotes = useMemo(() => {
     return notes.map((note) => {
-      const plainText = extractNotePlainText(note.content || '');
-      const previewText = plainText
-        ? plainText.length > 260
-          ? `${plainText.slice(0, 260).trimEnd()}…`
-          : plainText
+      const hasServerSummary = typeof note.preview === 'string';
+      const rawText = hasServerSummary
+        ? note.preview
+        : extractNotePlainText(note.content || '');
+      const previewText = rawText
+        ? rawText.length > 260
+          ? `${rawText.slice(0, 260).trimEnd()}…`
+          : rawText
         : 'No additional text';
-      const wordCount = plainText ? plainText.split(/\s+/).filter(Boolean).length : 0;
+      const wordCount =
+        typeof note.wordCount === 'number'
+          ? note.wordCount
+          : rawText
+            ? rawText.split(/\s+/).filter(Boolean).length
+            : 0;
       return {
         note,
-        plainLower: plainText.toLowerCase(),
+        plainLower: rawText.toLowerCase(),
         previewText,
         wordCount,
       };

@@ -94,8 +94,8 @@ export default function Notes() {
           ? folderIdOverride
           : navigationFolder?.id || null;
       const list = folderFilter
-        ? await notesService.getNotesByFolder(folderFilter, user?.email)
-        : await notesService.getAllNotes(user?.email);
+        ? await notesService.getNotesByFolder(folderFilter, user?.email, { summary: true })
+        : await notesService.getAllNotes(user?.email, { summary: true });
       setNotesList(list);
       return list;
     },
@@ -133,7 +133,7 @@ export default function Notes() {
           setNavigationFolder(null);
         }
 
-        const allNotes = await notesService.getAllNotes(user.email);
+        const allNotes = await notesService.getAllNotes(user.email, { summary: true });
         if (!active) return;
 
         let activeNote = null;
@@ -143,21 +143,23 @@ export default function Notes() {
 
         if (!activeNote) {
           if (matchedFolder) {
-            activeNote =
-              allNotes.find((n) => n.folderId === matchedFolder.id) ||
-              (await notesService.createNote({
-                title: 'Untitled Note',
-                content: '<p></p>',
-                folderId: matchedFolder.id,
-              }));
+            const existingInFolder = allNotes.find((n) => n.folderId === matchedFolder.id);
+            activeNote = existingInFolder
+              ? await notesService.getNoteById(existingInFolder.id)
+              : await notesService.createNote({
+                  title: 'Untitled Note',
+                  content: '<p></p>',
+                  folderId: matchedFolder.id,
+                });
           } else {
-            activeNote =
-              allNotes[0] ||
-              (await notesService.createNote({
-                title: 'Untitled Note',
-                content: '<p></p>',
-                folderId: null,
-              }));
+            const firstNote = allNotes[0];
+            activeNote = firstNote
+              ? await notesService.getNoteById(firstNote.id)
+              : await notesService.createNote({
+                  title: 'Untitled Note',
+                  content: '<p></p>',
+                  folderId: null,
+                });
           }
         }
 
@@ -169,8 +171,8 @@ export default function Notes() {
         syncUrlNoteId(activeNote.id);
 
         const drawerNotes = matchedFolder
-          ? await notesService.getNotesByFolder(matchedFolder.id, user.email)
-          : await notesService.getAllNotes(user.email);
+          ? await notesService.getNotesByFolder(matchedFolder.id, user.email, { summary: true })
+          : allNotes;
         if (active) setNotesList(drawerNotes);
       } catch (err) {
         if (active) setError(err.message || 'Failed to load Smart Notes.');
@@ -450,17 +452,19 @@ export default function Notes() {
     try {
       await notesService.deleteNote(currentNote.id);
       setDeleteModalOpen(false);
-      const remaining = await notesService.getAllNotes(user?.email);
+      const remaining = await notesService.getAllNotes(user?.email, { summary: true });
       if (remaining.length > 0) {
         if (navigationFolder) {
           const nextInFolder = remaining.find((n) => n.folderId === navigationFolder.id);
           if (nextInFolder) {
-            loadNoteIntoEditor(nextInFolder);
+            const fullNext = await notesService.getNoteById(nextInFolder.id);
+            loadNoteIntoEditor(fullNext || nextInFolder);
           } else {
             await handleCreateNewNote();
           }
         } else {
-          loadNoteIntoEditor(remaining[0]);
+          const fullFirst = await notesService.getNoteById(remaining[0].id);
+          loadNoteIntoEditor(fullFirst || remaining[0]);
         }
       } else {
         await handleCreateNewNote();

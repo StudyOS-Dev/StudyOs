@@ -58,6 +58,12 @@ export default function Flashcards() {
     document.title = 'StudyOS — Flashcards';
   }, []);
 
+  // Keep folder filter synced if URL ?folderId= changes
+  useEffect(() => {
+    const paramFolderId = searchParams.get('folderId');
+    setSelectedFolder(paramFolderId || 'all');
+  }, [searchParams]);
+
   // Support ?deck=<id> deep links from AI Chat redirection
   useEffect(() => {
     const deckId = searchParams.get('deck');
@@ -126,6 +132,23 @@ export default function Flashcards() {
     selectedSubject !== 'all' ||
     selectedFolder !== 'all' ||
     onlyNeedsPractice;
+
+  const activeFolderObj = useMemo(
+    () =>
+      selectedFolder !== 'all' && selectedFolder !== 'unfiled'
+        ? folders.find((f) => f.id === selectedFolder) || null
+        : null,
+    [folders, selectedFolder]
+  );
+
+  const showAllFlashcards = () => {
+    setSelectedFolder('all');
+    if (searchParams.has('folderId')) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('folderId');
+      setSearchParams(next, { replace: true });
+    }
+  };
 
   const clearFilters = () => {
     setSearchQuery('');
@@ -385,6 +408,27 @@ export default function Flashcards() {
             </div>
           </section>
 
+          {selectedFolder !== 'all' && (
+            <div className="rounded-2xl bg-[#2e5bff]/12 border border-[#2e5bff]/35 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              <p className="text-xs sm:text-sm text-[#dae2fd]">
+                Showing flashcards in{' '}
+                <strong className="text-[#b8c3ff]">
+                  {selectedFolder === 'unfiled'
+                    ? 'Standalone Decks'
+                    : activeFolderObj?.name || 'selected folder'}
+                </strong>
+              </p>
+              <button
+                type="button"
+                onClick={showAllFlashcards}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#2e5bff] hover:bg-[#3d6bff] text-white text-xs font-semibold shadow-sm transition-colors cursor-pointer"
+              >
+                <Layers className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Show All Flashcards ({decks.length})</span>
+              </button>
+            </div>
+          )}
+
           {error && (
             <div
               role="alert"
@@ -458,18 +502,33 @@ export default function Flashcards() {
             <div className="rounded-3xl bg-[#131b2e]/70 border border-[#434656]/40 p-10 text-center max-w-lg mx-auto">
               <Search className="w-10 h-10 text-[#8e90a2] mx-auto mb-3" aria-hidden="true" />
               <h2 className="font-display text-lg font-bold text-[#dae2fd] mb-1">
-                No matching decks found
+                {selectedFolder !== 'all'
+                  ? `No flashcards in ${activeFolderObj?.name || 'this folder'} yet`
+                  : 'No matching decks found'}
               </h2>
               <p className="text-xs text-[#c4c5d9] mb-5">
-                Try adjusting your search query or clearing active subject/folder filters.
+                {selectedFolder !== 'all'
+                  ? 'Create a flashcard deck for this folder or view all flashcard decks across StudyOS.'
+                  : 'Try adjusting your search query or clearing active subject/folder filters.'}
               </p>
-              <button
-                type="button"
-                onClick={clearFilters}
-                className="px-4 py-2 rounded-xl bg-[#2e5bff] text-white text-xs font-semibold cursor-pointer"
-              >
-                Reset Filters
-              </button>
+              <div className="flex flex-wrap items-center justify-center gap-2.5">
+                {selectedFolder !== 'all' && (
+                  <button
+                    type="button"
+                    onClick={showAllFlashcards}
+                    className="px-4 py-2 rounded-xl bg-[#2e5bff] hover:bg-[#3d6bff] text-white text-xs font-semibold cursor-pointer"
+                  >
+                    Show All Flashcards ({decks.length})
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={clearFilters}
+                  className="px-4 py-2 rounded-xl bg-[#171f33] hover:bg-[#222a3d] border border-[#434656]/50 text-[#dae2fd] text-xs font-semibold cursor-pointer"
+                >
+                  Reset Filters
+                </button>
+              </div>
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-6">
