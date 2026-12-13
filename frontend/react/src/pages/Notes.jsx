@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import * as notesService from '../services/notesService';
 import { htmlToMarkdown, sanitizeFilename, stripHtmlToText } from '../utils/sanitize';
@@ -18,6 +18,7 @@ import {
 } from '../components/notes/NotesModals';
 
 export default function Notes() {
+  const navigate = useNavigate();
   const { user, loading: authLoading } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -437,6 +438,8 @@ export default function Notes() {
     await refreshDrawerNotes(result.folder.id);
     showToast(`Converted! Note is now inside folder "${result.folder.name}".`, 'success', {
       linkHref: getRouteHref('folderNotes', { id: result.folder.id }),
+      linkTo: 'folderNotes',
+      linkQuery: { id: result.folder.id },
       linkLabel: 'Open Folder Notes →',
     });
   };
@@ -491,7 +494,7 @@ export default function Notes() {
       } catch {
         // Proceed even if save errored
       }
-      window.location.href = href;
+      navigate(href);
     }
   };
 

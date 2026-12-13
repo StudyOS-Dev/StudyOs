@@ -38,6 +38,27 @@ export function stripHtmlToText(html) {
   return (temp.textContent || temp.innerText || '').trim();
 }
 
+/**
+ * Extracts normalized plain text from rich note HTML safely and quickly.
+ * Strips <img> tags and base64/data URIs BEFORE any DOM parsing so multi-MB
+ * pasted-image notes never stall rendering or search filtering.
+ */
+export function extractNotePlainText(html, maxChars = 0) {
+  if (!html || typeof html !== 'string') return '';
+  const withoutImages = html
+    .replace(/<img\b[^>]*>/gi, ' ')
+    .replace(/data:[^"')\s>]+/gi, ' ');
+  // Cap raw HTML slice before DOM entity decoding when only a short preview is needed
+  const bounded = maxChars > 0 && withoutImages.length > maxChars * 8
+    ? withoutImages.slice(0, maxChars * 8)
+    : withoutImages;
+  const plain = stripHtmlToText(bounded).replace(/\s+/g, ' ').trim();
+  if (maxChars > 0 && plain.length > maxChars) {
+    return plain.slice(0, maxChars).trimEnd() + '…';
+  }
+  return plain;
+}
+
 export function htmlToMarkdown(html) {
   let md = html || '';
   md = md.replace(/<h1>(.*?)<\/h1>/gi, '# $1\n\n');

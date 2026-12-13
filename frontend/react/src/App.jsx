@@ -20,9 +20,15 @@ import { RouteAuthLoading } from './components/routing/RouteRedirect';
 
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const Library = lazy(() => import('./pages/Library'));
+const FolderChat = lazy(() => import('./pages/FolderChat'));
+const FolderNotes = lazy(() => import('./pages/FolderNotes'));
+const FolderResources = lazy(() => import('./pages/FolderResources'));
 
 const DevShellPlayground = import.meta.env.DEV
   ? lazy(() => import('./pages/DevShellPlayground'))
+  : null;
+const DevChatRenderPlayground = import.meta.env.DEV
+  ? lazy(() => import('./pages/DevChatRenderPlayground'))
   : null;
 
 function LegacyHashBridge() {
@@ -95,6 +101,66 @@ export default function App() {
               </ProtectedRoute>
             }
           />
+          <Route
+            path="/folder"
+            element={
+              <ProtectedRoute>
+                <Suspense fallback={<RouteAuthLoading />}>
+                  <FolderChat />
+                </Suspense>
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/folder.html"
+            element={
+              <ProtectedRoute>
+                <Suspense fallback={<RouteAuthLoading />}>
+                  <FolderChat />
+                </Suspense>
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/folder-notes"
+            element={
+              <ProtectedRoute>
+                <Suspense fallback={<RouteAuthLoading />}>
+                  <FolderNotes />
+                </Suspense>
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/folder-notes.html"
+            element={
+              <ProtectedRoute>
+                <Suspense fallback={<RouteAuthLoading />}>
+                  <FolderNotes />
+                </Suspense>
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/folder-resources"
+            element={
+              <ProtectedRoute>
+                <Suspense fallback={<RouteAuthLoading />}>
+                  <FolderResources />
+                </Suspense>
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/folder-resources.html"
+            element={
+              <ProtectedRoute>
+                <Suspense fallback={<RouteAuthLoading />}>
+                  <FolderResources />
+                </Suspense>
+              </ProtectedRoute>
+            }
+          />
           <Route path="/notes" element={<Notes />} />
           <Route path="/notes.html" element={<Notes />} />
           <Route path="/flashcards" element={<Flashcards />} />
@@ -106,6 +172,16 @@ export default function App() {
               element={
                 <Suspense fallback={null}>
                   <DevShellPlayground />
+                </Suspense>
+              }
+            />
+          )}
+          {import.meta.env.DEV && DevChatRenderPlayground && (
+            <Route
+              path="/__dev/chat-render"
+              element={
+                <Suspense fallback={null}>
+                  <DevChatRenderPlayground />
                 </Suspense>
               }
             />

@@ -12,9 +12,9 @@ export const APP_ROUTES = {
   resetPassword: { path: '/reset-password', legacy: '/reset-password.html', migrated: true },
   dashboard: { path: '/dashboard', legacy: '/dashboard.html', migrated: true },
   library: { path: '/library', legacy: '/library.html', migrated: true },
-  folder: { path: '/folder', legacy: '/folder.html', migrated: false },
-  folderNotes: { path: '/folder-notes', legacy: '/folder-notes.html', migrated: false },
-  folderResources: { path: '/folder-resources', legacy: '/folder-resources.html', migrated: false },
+  folder: { path: '/folder', legacy: '/folder.html', migrated: true },
+  folderNotes: { path: '/folder-notes', legacy: '/folder-notes.html', migrated: true },
+  folderResources: { path: '/folder-resources', legacy: '/folder-resources.html', migrated: true },
   notes: { path: '/notes', legacy: '/notes.html', migrated: true },
   flashcards: { path: '/flashcards', legacy: '/flashcards.html', migrated: true },
 };

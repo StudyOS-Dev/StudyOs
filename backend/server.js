@@ -191,11 +191,7 @@ function sendReactApp(res) {
 const publicHtmlPages = new Set([
   "index.html"
 ]);
-const protectedHtmlPages = new Set([
-  "folder.html",
-  "folder-notes.html",
-  "folder-resources.html"
-]);
+const protectedHtmlPages = new Set();
 
 // Helper to set strict no-cache headers to prevent browser bfcache and history back navigation leaks
 function setNoCacheHeaders(res) {
@@ -256,13 +252,19 @@ app.get(["/reset-password", "/reset-password.html"], (req, res) => {
   return sendReactApp(res);
 });
 
-// Server-side protected React SPA routes (Dashboard, Library, Notes & Flashcards)
+// Server-side protected React SPA routes (Dashboard, Library, Folder Workspace, Notes & Flashcards)
 app.get(
   [
     "/dashboard",
     "/dashboard.html",
     "/library",
     "/library.html",
+    "/folder",
+    "/folder.html",
+    "/folder-notes",
+    "/folder-notes.html",
+    "/folder-resources",
+    "/folder-resources.html",
     "/notes",
     "/notes.html",
     "/flashcards",
@@ -272,27 +274,6 @@ app.get(
   requireAuth,
   (req, res) => {
     return sendReactApp(res);
-  }
-);
-
-// Server-side protected non-React pages
-app.get(
-  [
-    "/folder",
-    "/folder.html",
-    "/folder-notes",
-    "/folder-notes.html",
-    "/folder-resources",
-    "/folder-resources.html"
-  ],
-  requireAuth,
-  (req, res) => {
-    // Determine the target HTML file name
-    let filename = req.path.replace(/^\//, "");
-    if (!filename.endsWith(".html")) {
-      filename += ".html";
-    }
-    res.sendFile(path.join(FRONTEND_HTML_DIR, filename));
   }
 );
 

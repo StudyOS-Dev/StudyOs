@@ -263,13 +263,23 @@ export default function NotesLayout({
           className="fixed bottom-6 left-6 z-50 bg-[#222a3d]/95 backdrop-blur-xl border border-[#2e5bff]/40 rounded-xl px-4 py-2.5 text-xs text-[#dae2fd] shadow-2xl flex items-center gap-2 max-w-sm"
         >
           <span>{toast.message}</span>
-          {toast.linkHref && (
-            <a
-              href={toast.linkHref}
+          {toast.linkTo ? (
+            <AppLink
+              to={toast.linkTo}
+              query={toast.linkQuery}
               className="underline font-semibold text-[#b8c3ff] ml-1 shrink-0"
             >
               {toast.linkLabel}
-            </a>
+            </AppLink>
+          ) : (
+            toast.linkHref && (
+              <a
+                href={toast.linkHref}
+                className="underline font-semibold text-[#b8c3ff] ml-1 shrink-0"
+              >
+                {toast.linkLabel}
+              </a>
+            )
           )}
         </div>
       )}
