@@ -3,7 +3,9 @@ import { stripHtmlToText } from '../../utils/sanitize';
 import { timeAgo } from '../../utils/formatters';
 
 export default function NoteCard({ note, isActive, onSelect }) {
-  const snippet = stripHtmlToText(note.content || '').slice(0, 65) || 'No additional text';
+  const rawSnippet =
+    typeof note.preview === 'string' ? note.preview : stripHtmlToText(note.content || '');
+  const snippet = rawSnippet.slice(0, 65) || 'No additional text';
 
   return (
     <button

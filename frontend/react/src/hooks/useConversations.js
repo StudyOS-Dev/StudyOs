@@ -13,7 +13,7 @@ import {
  * and attachment persistence scoped to the active folder.
  * Cleanup-safe under React StrictMode and rapid folder/conversation switches.
  */
-export function useConversations(folderId, { onError } = {}) {
+export function useConversations(folderId, { initialConvId = null, onError } = {}) {
   const [conversations, setConversations] = useState([]);
   const [activeConversationId, setActiveConversationId] = useState(null);
   const [loadingList, setLoadingList] = useState(Boolean(folderId));
@@ -156,7 +156,9 @@ export function useConversations(folderId, { onError } = {}) {
         setConversations(list);
         setLoadingList(false);
 
-        const firstId = list[0]?.id || null;
+        const preferred =
+          (initialConvId && list.find((c) => c.id === initialConvId)) || list[0];
+        const firstId = preferred?.id || null;
         if (firstId) {
           await selectConversation(firstId);
         }

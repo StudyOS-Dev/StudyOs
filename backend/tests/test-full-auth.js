@@ -14,11 +14,14 @@ async function runTests() {
 
   // Clean up any test user if exists
   const User = require("../models/User");
-  const testEmail = "test_studyos_" + Date.now() + "@example.com";
+  let testEmail = "test_studyos_" + Date.now() + "@example.com";
   const testUsername = "tester_" + Math.floor(Math.random() * 10000);
   const testPassword = "Password123@!";
+  const otpService = require("../utils/otp");
 
-  // 2. Start server on an ephemeral port for testing
+  let exitCode = 0;
+  try {
+    // 2. Start server on an ephemeral port for testing
   console.log("\n[Test 2] Starting Express Application...");
   process.env.PORT = "3099";
   const server = require("../server");
@@ -111,7 +114,7 @@ async function runTests() {
     throw new Error("Mismatched password not rejected: " + JSON.stringify(mismatchRes.body));
   }
 
-  // 6. Test Valid Signup
+  // 6. Test Valid Signup & OTP Verification
   console.log("\n[Test 7] Creating a Valid New User via Signup...");
   const signupRes = await apiRequest("/api/auth/signup", {
     method: "POST",
@@ -124,8 +127,13 @@ async function runTests() {
       confirmPassword: testPassword
     })
   });
-  if (signupRes.status === 201 && signupRes.body.user && sessionCookie) {
-    console.log("  PASS: User signed up successfully (201 Created), session cookie received:", sessionCookie.slice(0, 25) + "...");
+  const requiresVerification = Boolean(signupRes.body && signupRes.body.needsVerification);
+  if (signupRes.status === 201 && (requiresVerification || (signupRes.body.user && sessionCookie))) {
+    console.log(
+      requiresVerification
+        ? "  PASS: User signed up successfully (201 Created, email OTP verification required)"
+        : "  PASS: User signed up successfully (201 Created), session cookie received: " + sessionCookie.slice(0, 25) + "..."
+    );
   } else {
     throw new Error("Signup failed: " + JSON.stringify(signupRes.body));
   }
@@ -137,6 +145,49 @@ async function runTests() {
     console.log("  PASS: User saved in MongoDB Atlas. Password hash verified (bcrypt):", dbUser.password.slice(0, 20) + "...");
   } else {
     throw new Error("User document or bcrypt hash missing in MongoDB Atlas");
+  }
+
+  if (requiresVerification) {
+    console.log("\n[Test 8b] Verifying Unverified Login Rejection & Email OTP Flow...");
+    const blockedLogin = await apiRequest("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ identifier: testEmail, password: testPassword })
+    });
+    if (blockedLogin.status !== 403 || blockedLogin.body.code !== "EMAIL_NOT_VERIFIED") {
+      throw new Error("Expected 403 EMAIL_NOT_VERIFIED before OTP verification, got: " + JSON.stringify(blockedLogin.body));
+    }
+
+    const testOtp = "654321";
+    await User.updateOne(
+      { _id: dbUser._id },
+      {
+        $set: {
+          emailOtpHash: otpService.hashOtp(dbUser._id, testOtp),
+          emailOtpExpires: new Date(Date.now() + 10 * 60 * 1000),
+          emailOtpAttempts: 0
+        }
+      }
+    );
+
+    const verifyRes = await apiRequest("/api/auth/verify-otp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: testEmail, otp: testOtp })
+    });
+    if (verifyRes.status !== 200 || verifyRes.body.verified !== true) {
+      throw new Error("OTP verification failed: " + JSON.stringify(verifyRes.body));
+    }
+
+    const verifiedLogin = await apiRequest("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ identifier: testEmail, password: testPassword })
+    });
+    if (verifiedLogin.status !== 200 || !verifiedLogin.body.user || !sessionCookie) {
+      throw new Error("Verified login failed to establish session: " + JSON.stringify(verifiedLogin.body));
+    }
+    console.log("  PASS: Unverified login blocked (403), OTP verified, and session established:", sessionCookie.slice(0, 25) + "...");
   }
 
   // 8. Test Duplicate Signup Rejection
@@ -275,15 +326,20 @@ async function runTests() {
   }
 
   // Clean up test user
-  console.log("\n[Clean Up] Removing test user from MongoDB Atlas...");
-  await User.deleteOne({ email: testEmail });
-  console.log("  PASS: Cleaned up test user successfully.");
-
   console.log("\n=========================================");
-  console.log("   ALL 16 TESTS PASSED SUCCESSFULLY!    ");
+  console.log("   ALL AUTH TESTS PASSED SUCCESSFULLY!  ");
   console.log("=========================================\n");
+  } catch (err) {
+    exitCode = 1;
+    console.error("\n❌ TEST FAILED:", err);
+  } finally {
+    console.log("\n[Clean Up] Removing test user from MongoDB Atlas...");
+    await User.deleteOne({ email: testEmail }).catch(() => {});
+    console.log("  PASS: Cleaned up test user successfully.");
+    await mongoose.disconnect().catch(() => {});
+  }
 
-  process.exit(0);
+  process.exit(exitCode);
 }
 
 runTests().catch((err) => {

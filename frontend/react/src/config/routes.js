@@ -15,6 +15,7 @@ export const APP_ROUTES = {
   folder: { path: '/folder', legacy: '/folder.html', migrated: true },
   folderNotes: { path: '/folder-notes', legacy: '/folder-notes.html', migrated: true },
   folderResources: { path: '/folder-resources', legacy: '/folder-resources.html', migrated: true },
+  folderFlashcards: { path: '/folder-flashcards', legacy: '/folder-flashcards.html', migrated: true },
   notes: { path: '/notes', legacy: '/notes.html', migrated: true },
   flashcards: { path: '/flashcards', legacy: '/flashcards.html', migrated: true },
 };

@@ -20,6 +20,7 @@ const noteRoutes = require("./routes/notes");
 const flashcardRoutes = require("./routes/flashcards");
 const extractionRoutes = require("./routes/extractions");
 const aiRoutes = require("./routes/ai");
+const dashboardRoutes = require("./routes/dashboard");
 const { recoverStaleExtractions } = require("./services/extraction");
 
 const app = express();
@@ -46,13 +47,45 @@ if (process.env.NODE_ENV === "production") {
   app.set("trust proxy", 1);
 }
 
-// Security headers: keep protections active while allowing CDN styles & fonts
+// Strict security headers with allow-listed external origins (Google Fonts, Unsplash hero, Google avatars, blob previews)
+const BASE_CSP_DIRECTIVES = {
+  defaultSrc: ["'self'"],
+  scriptSrc: ["'self'"],
+  scriptSrcAttr: ["'none'"],
+  styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
+  fontSrc: ["'self'", "data:", "https://fonts.gstatic.com"],
+  imgSrc: [
+    "'self'",
+    "data:",
+    "blob:",
+    "https://images.unsplash.com",
+    "https://lh3.googleusercontent.com"
+  ],
+  connectSrc: ["'self'"],
+  objectSrc: ["'self'", "blob:"],
+  frameSrc: ["'self'", "blob:"],
+  baseUri: ["'self'"],
+  formAction: ["'self'"],
+  frameAncestors: ["'self'"]
+};
+
 app.use(
   helmet({
-    contentSecurityPolicy: false,
-    crossOriginEmbedderPolicy: false
+    crossOriginEmbedderPolicy: false,
+    contentSecurityPolicy: {
+      directives: BASE_CSP_DIRECTIVES
+    }
   })
 );
+
+// Landing page uses Tailwind CDN & inline config/interactive scripts
+const landingPageCsp = helmet.contentSecurityPolicy({
+  directives: {
+    ...BASE_CSP_DIRECTIVES,
+    scriptSrc: ["'self'", "'unsafe-inline'", "https://cdn.tailwindcss.com"],
+    scriptSrcAttr: ["'unsafe-inline'"]
+  }
+});
 
 // Body parser (supports rich notes, pasted images, and migration payloads)
 app.use(express.json({ limit: "50mb" }));
@@ -152,6 +185,9 @@ app.use("/api", extractionRoutes);
 // Mount AI utility API
 app.use("/api", aiRoutes);
 
+// Mount dashboard summary API
+app.use("/api/dashboard", dashboardRoutes);
+
 // Health check endpoint
 app.get("/api/health", (req, res) => {
   res.json({
@@ -160,38 +196,25 @@ app.get("/api/health", (req, res) => {
   });
 });
 
-// Resolve organized frontend directories (classic HTML/JS + compiled React SPA)
+// Resolve organized frontend directories (landing page HTML + compiled React SPA)
 const FRONTEND_DIR = path.join(PROJECT_ROOT, "frontend");
 const FRONTEND_HTML_DIR = path.join(FRONTEND_DIR, "html");
-const FRONTEND_JS_DIR = path.join(FRONTEND_DIR, "js");
 const FRONTEND_REACT_DIST_DIR = path.join(FRONTEND_DIR, "react", "dist");
-
-// Serve classic frontend JavaScript & optional static assets
-app.use("/js", express.static(FRONTEND_JS_DIR));
-app.use("/css", express.static(path.join(FRONTEND_DIR, "css")));
-app.use("/images", express.static(path.join(FRONTEND_DIR, "images")));
-app.use("/assets", express.static(path.join(FRONTEND_DIR, "assets")));
 
 // Serve React SPA static assets (built via Vite into frontend/react/dist)
 // Publicly served so Login and Signup React pages load assets before authentication;
-// protected React routes (/notes, /flashcards) remain guarded by requireAuth below.
+// protected React routes (/dashboard, /library, /notes, /flashcards, etc.) remain guarded by requireAuth below.
 app.use("/react-app", express.static(FRONTEND_REACT_DIST_DIR));
 
-function sendReactApp(res) {
+function sendReactApp(res, statusCode = 200) {
   const reactIndexPath = path.join(FRONTEND_REACT_DIST_DIR, "index.html");
   if (fs.existsSync(reactIndexPath)) {
-    return res.sendFile(reactIndexPath);
+    return res.status(statusCode).sendFile(reactIndexPath);
   }
   return res.status(503).send(
     "React frontend build not found. Run 'npm run build' from the root or 'frontend/react/' directory."
   );
 }
-
-// Non-React HTML page groups for server-side access control
-const publicHtmlPages = new Set([
-  "index.html"
-]);
-const protectedHtmlPages = new Set();
 
 // Helper to set strict no-cache headers to prevent browser bfcache and history back navigation leaks
 function setNoCacheHeaders(res) {
@@ -222,7 +245,7 @@ function redirectIfAuthenticated(req, res, next) {
 }
 
 // Public landing page & root (redirects to /dashboard.html if already logged in)
-app.get(["/", "/index", "/index.html"], redirectIfAuthenticated, (req, res) => {
+app.get(["/", "/index", "/index.html"], landingPageCsp, redirectIfAuthenticated, (req, res) => {
   res.sendFile(path.join(FRONTEND_HTML_DIR, "index.html"));
 });
 
@@ -265,6 +288,8 @@ app.get(
     "/folder-notes.html",
     "/folder-resources",
     "/folder-resources.html",
+    "/folder-flashcards",
+    "/folder-flashcards.html",
     "/notes",
     "/notes.html",
     "/flashcards",
@@ -277,33 +302,13 @@ app.get(
   }
 );
 
-// Catch-all for any other static HTML requests in frontend/html
-app.get("/:page", (req, res, next) => {
-  const page = req.params.page;
-  const normalized = page.endsWith(".html") ? page : `${page}.html`;
-
-  if (publicHtmlPages.has(normalized)) {
-    setNoCacheHeaders(res);
-    if (req.session && req.session.user) {
-      return res.redirect("/dashboard.html");
-    }
-    return res.sendFile(path.join(FRONTEND_HTML_DIR, normalized));
-  }
-
-  if (protectedHtmlPages.has(normalized)) {
-    setNoCacheHeaders(res);
-    if (!req.session || !req.session.user) {
-      return res.redirect("/login.html");
-    }
-    return res.sendFile(path.join(FRONTEND_HTML_DIR, normalized));
-  }
-
-  next();
-});
-
-// 404 Handler
+// 404 Handler: JSON for API requests, HTTP 404 React NotFound page for unknown routes
 app.use((req, res) => {
-  res.status(404).send("Page not found.");
+  if (req.path.startsWith("/api/") || req.path === "/api") {
+    return res.status(404).json({ message: "API endpoint not found." });
+  }
+  setNoCacheHeaders(res);
+  return sendReactApp(res, 404);
 });
 
 // Global Error Handler

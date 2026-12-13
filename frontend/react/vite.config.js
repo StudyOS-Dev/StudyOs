@@ -4,7 +4,6 @@ import react from '@vitejs/plugin-react';
 // Remove a path from this list when its page migrates to React, otherwise dev mode proxies to Express and serves a stale built page.
 const LEGACY_PROXY_PATHS = [
   '/index.html',
-  '/js',
   '/css',
   '/images',
   '/assets',

@@ -14,6 +14,7 @@ import ForgotPassword from './pages/ForgotPassword';
 import ResetPassword from './pages/ResetPassword';
 import Notes from './pages/Notes';
 import Flashcards from './pages/Flashcards';
+import NotFound from './pages/NotFound';
 import FlashcardStudyView from './components/flashcards/FlashcardStudyView';
 import ProtectedRoute from './components/routing/ProtectedRoute';
 import { RouteAuthLoading } from './components/routing/RouteRedirect';
@@ -23,13 +24,7 @@ const Library = lazy(() => import('./pages/Library'));
 const FolderChat = lazy(() => import('./pages/FolderChat'));
 const FolderNotes = lazy(() => import('./pages/FolderNotes'));
 const FolderResources = lazy(() => import('./pages/FolderResources'));
-
-const DevShellPlayground = import.meta.env.DEV
-  ? lazy(() => import('./pages/DevShellPlayground'))
-  : null;
-const DevChatRenderPlayground = import.meta.env.DEV
-  ? lazy(() => import('./pages/DevChatRenderPlayground'))
-  : null;
+const FolderFlashcards = lazy(() => import('./pages/FolderFlashcards'));
 
 function LegacyHashBridge() {
   const navigate = useNavigate();
@@ -161,32 +156,67 @@ export default function App() {
               </ProtectedRoute>
             }
           />
-          <Route path="/notes" element={<Notes />} />
-          <Route path="/notes.html" element={<Notes />} />
-          <Route path="/flashcards" element={<Flashcards />} />
-          <Route path="/flashcards.html" element={<Flashcards />} />
-          <Route path="/flashcards/study/:deckId" element={<FlashcardStudyView />} />
-          {import.meta.env.DEV && DevShellPlayground && (
-            <Route
-              path="/__dev/shell"
-              element={
-                <Suspense fallback={null}>
-                  <DevShellPlayground />
+          <Route
+            path="/folder-flashcards"
+            element={
+              <ProtectedRoute>
+                <Suspense fallback={<RouteAuthLoading />}>
+                  <FolderFlashcards />
                 </Suspense>
-              }
-            />
-          )}
-          {import.meta.env.DEV && DevChatRenderPlayground && (
-            <Route
-              path="/__dev/chat-render"
-              element={
-                <Suspense fallback={null}>
-                  <DevChatRenderPlayground />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/folder-flashcards.html"
+            element={
+              <ProtectedRoute>
+                <Suspense fallback={<RouteAuthLoading />}>
+                  <FolderFlashcards />
                 </Suspense>
-              }
-            />
-          )}
-          <Route path="*" element={<Navigate to="/flashcards.html" replace />} />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/notes"
+            element={
+              <ProtectedRoute>
+                <Notes />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/notes.html"
+            element={
+              <ProtectedRoute>
+                <Notes />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/flashcards"
+            element={
+              <ProtectedRoute>
+                <Flashcards />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/flashcards.html"
+            element={
+              <ProtectedRoute>
+                <Flashcards />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/flashcards/study/:deckId"
+            element={
+              <ProtectedRoute>
+                <FlashcardStudyView />
+              </ProtectedRoute>
+            }
+          />
+          <Route path="*" element={<NotFound />} />
         </Routes>
       </BrowserRouter>
     </AuthProvider>

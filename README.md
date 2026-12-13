@@ -78,49 +78,25 @@ Here is the role of every key file in the repository:
 | `package.json` | Root workspace scripts (`install:all`, `build`, `start`, `dev:backend`, `dev:frontend`, `test:*`). |
 | `server.js` | Root bootstrap entry point that delegates directly to `backend/server.js`. |
 | `backend/` | Express.js server, API routes, Mongoose models, services, and `tests/`. |
-| `frontend/` | Modular client layer cleanly split into `html/`, `js/`, and `react/`. |
+| `frontend/` | Modular client layer split into `html/index.html` (landing page) and `react/` (complete React + Vite SPA). |
 | `README.md` | Master architectural and technical manual for StudyOS. |
 | `.gitignore` | Prevents uploading environment files, node modules, build outputs (`dist/`), and uploads. |
 
 ---
 
 ### Frontend Architecture (`frontend/`)
-#### 1. Classic HTML Pages (`frontend/html/`)
-| Page | Purpose |
-| :--- | :--- |
-| `index.html` | Public landing page welcoming students; redirects authenticated users to `/dashboard.html`. |
-| `dashboard.html` | Server-protected dashboard presenting quick access to subjects, recent notes, and folder links. |
-| `library.html` | Server-protected subject/folder manager featuring modal dialogs for create, rename, and cascade delete. |
-| `folder.html` | Unified folder hub displaying notes, resources, flashcard generation, and AI study conversations. |
-| `folder-notes.html` | Filtered note management view focused on a single subject folder. |
-| `folder-resources.html` | Resource library for a folder with drag-and-drop file upload, inline previews, and downloads. |
-| `verify-email.html`, `forgot-password.html`, `reset-password.html` | Public email OTP verification and password reset pages. |
+#### 1. Public Landing Page (`frontend/html/index.html`)
+Static marketing landing page served at `/`, `/index`, and `/index.html` (automatically redirects logged-in users to `/dashboard.html`).
 
-#### 2. Classic JavaScript (`frontend/js/`)
-| File | Responsibility & Implementation |
-| :--- | :--- |
-| `auth.js` | Enforces client-side session checks, intercepts browser back/forward cache (bfcache) navigation via `pageshow`, and manages user sign-out. |
-| `header-profile.js` | Renders the consistent top-right header user profile badge & account dropdown across non-React HTML pages. |
-| `ui-system.js` | Global UI utilities: Toast alerts, confirmation/warning modal windows, dynamic theme application. |
-| `folder-nav.js` | Manages folder switching menus, breadcrumb rendering, and folder link generation across views. |
-| `notes-service.js` | Data client for notes used by `folder-notes.html` & `folder.html`: CRUD API calls, folder assignment, and localStorage migration. |
-| `resources-service.js`| Data client for files: Client-side size & MIME verification, `FormData` multipart uploads, preview/download stream triggers. |
-| `chat-service.js` | Data client for folder conversations: Fetching conversation history, posting user messages, attaching context, and flashcard deck generation. |
-| `dashboard.js`, `library.js`, `folder.js`, `folder-notes.js`, `folder-resources.js` | Page controllers for the non-React HTML views. |
-
-#### 3. React + Vite SPA (`frontend/react/src/`)
+#### 2. React + Vite SPA (`frontend/react/src/`)
 Built into `frontend/react/dist` and served by Express at `/react-app`:
 | Directory / File | Responsibility & Implementation |
 | :--- | :--- |
-| `pages/` (`Login.jsx`, `Signup.jsx`, `Notes.jsx`, `Flashcards.jsx`) | The four migrated React pages rendered by `App.jsx` using React Router (`BrowserRouter`). |
-| `components/auth/` | Shared authentication split layout (`AuthLayout.jsx`) and password input + strength bar (`PasswordField.jsx`). |
-| `components/layout/` | Consistent StudyOS `Sidebar.jsx` (`280px` expanding to `320px` on hover), `AppHeader.jsx`, and top-right `HeaderUserProfile.jsx`. |
-| `components/common/` | Reusable UI primitives such as `ConfirmDialog.jsx`. |
-| `components/notes/` | Modular Notes editor workspace: `NotesLayout`, `NotesSidebar`, `NotesList`, `NoteCard`, `CreateNoteButton`, `NotesToolbar`, `NotesEditor`, `NotesAIAssistant`, and `NotesModals`. |
-| `components/flashcards/` | Flashcard library & 3D study mode components: `DeckCard`, `CreateDeckModal`, `EditDeckModal`, and `FlashcardStudyView`. |
-| `services/` | Fetch API wrappers (`api.js`, `authService.js`, `notesService.js`, `flashcardService.js`) preserving `same-origin` session cookies. |
-| `context/` & `hooks/` | `AuthContext.jsx` and `useAuth.js` for session state synchronization. |
-| `styles/` & `utils/` | Design tokens (`variables.css`), Tailwind styles & 3D flip utilities (`global.css`), `formatters.js`, `sanitize.js`, and `themes.js`. |
+| `pages/` | Full SPA pages (`Login`, `Signup`, `VerifyEmail`, `ForgotPassword`, `ResetPassword`, `Dashboard`, `Library`, `FolderChat`, `FolderNotes`, `FolderResources`, `Notes`, `Flashcards`, `NotFound`) rendered by `App.jsx` using React Router (`BrowserRouter`). |
+| `components/` | Modular UI components (`auth/`, `chat/`, `common/`, `dashboard/`, `flashcards/`, `folderNotes/`, `layout/`, `library/`, `notes/`, `resources/`, `routing/`). |
+| `services/` | Fetch API wrappers (`api.js`, `authService.js`, `dashboardService.js`, `foldersService.js`, `notesService.js`, `flashcardService.js`, `resourcesService.js`, `chatService.js`) preserving `same-origin` session cookies. |
+| `context/` & `hooks/` | `AuthContext.jsx`, `ToastContext.jsx`, `useAuth.js`, `useChatStream.js`, `useConversations.js`. |
+| `styles/` & `utils/` | Design tokens (`variables.css`), Tailwind styles & 3D flip utilities (`global.css`), `formatters.js`, `sanitize.js`, `markdownRender.js`, and theme helpers. |
 
 ---
 

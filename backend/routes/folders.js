@@ -75,15 +75,49 @@ router.post("/", async (req, res, next) => {
 
 /**
  * GET /api/folders
- * Retrieve all folders owned by the authenticated user, sorted newest first
+ * Retrieve all folders owned by the authenticated user, sorted newest first,
+ * enriched with real per-folder itemCount (notes + resources + conversations).
  */
 router.get("/", async (req, res, next) => {
   try {
-    const folders = await Folder.find({ owner: req.session.user.id })
-      .sort({ createdAt: -1 });
+    const userId = req.session.user.id;
+    const ownerObjectId = new mongoose.Types.ObjectId(userId);
+
+    const [folders, noteCounts, resourceCounts, chatCounts] = await Promise.all([
+      Folder.find({ owner: userId }).sort({ createdAt: -1 }),
+      Note.aggregate([
+        { $match: { owner: ownerObjectId, folder: { $ne: null } } },
+        { $group: { _id: "$folder", count: { $sum: 1 } } }
+      ]),
+      Resource.aggregate([
+        { $match: { owner: ownerObjectId, folder: { $ne: null } } },
+        { $group: { _id: "$folder", count: { $sum: 1 } } }
+      ]),
+      Conversation.aggregate([
+        { $match: { owner: ownerObjectId, folder: { $ne: null } } },
+        { $group: { _id: "$folder", count: { $sum: 1 } } }
+      ])
+    ]);
+
+    const addCounts = (map, rows) => {
+      for (const row of rows) {
+        if (!row._id) continue;
+        const key = row._id.toString();
+        map.set(key, (map.get(key) || 0) + (row.count || 0));
+      }
+    };
+
+    const countMap = new Map();
+    addCounts(countMap, noteCounts);
+    addCounts(countMap, resourceCounts);
+    addCounts(countMap, chatCounts);
 
     return res.status(200).json({
-      folders: folders.map((f) => f.toJSON())
+      folders: folders.map((f) => {
+        const json = f.toJSON();
+        json.itemCount = countMap.get(json.id) || 0;
+        return json;
+      })
     });
   } catch (error) {
     next(error);

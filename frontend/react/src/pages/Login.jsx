@@ -17,6 +17,7 @@ export default function Login() {
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [unverifiedEmail, setUnverifiedEmail] = useState('');
   const [notice, setNotice] = useState('');
   const [googleEnabled, setGoogleEnabled] = useState(true);
 
@@ -65,6 +66,7 @@ export default function Login() {
     if (submitting) return;
 
     setError('');
+    setUnverifiedEmail('');
     const cleanIdentifier = identifier.trim();
     if (!cleanIdentifier || !password) {
       setError('Email/username and password are required.');
@@ -79,8 +81,9 @@ export default function Login() {
       navigate(getRouteHref('dashboard'));
     } catch (err) {
       if (err.status === 403 && err.data && err.data.code === 'EMAIL_NOT_VERIFIED') {
-        setError(err.message || 'Please verify your email address before logging in.');
         const targetEmail = err.data.email || cleanIdentifier;
+        setUnverifiedEmail(targetEmail);
+        setError(err.message || 'Please verify your email address before logging in.');
         setTimeout(() => {
           navigate(getRouteHref('verifyEmail', { email: targetEmail }));
         }, 900);
@@ -165,12 +168,21 @@ export default function Login() {
         </div>
 
         {error && (
-          <p
+          <div
             role="alert"
-            className="mt-3 text-[13px] text-[#ffb4ab] bg-[#93000a]/15 border border-[#ffb4ab]/25 rounded-lg px-3.5 py-2.5"
+            className="mt-3 text-[13px] text-[#ffb4ab] bg-[#93000a]/15 border border-[#ffb4ab]/25 rounded-lg px-3.5 py-2.5 space-y-1.5"
           >
-            {error}
-          </p>
+            <p>{error}</p>
+            {unverifiedEmail && (
+              <AppLink
+                to="verifyEmail"
+                query={{ email: unverifiedEmail }}
+                className="inline-block text-xs font-semibold text-[#b8c3ff] hover:text-[#dde1ff] underline"
+              >
+                Enter your 6-digit verification code →
+              </AppLink>
+            )}
+          </div>
         )}
 
         <div className="mt-4">

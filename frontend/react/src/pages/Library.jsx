@@ -22,6 +22,8 @@ export default function Library() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
+  const [sortBy, setSortBy] = useState('recent');
+  const [viewMode, setViewMode] = useState('grid');
 
   const [createOpen, setCreateOpen] = useState(
     () => searchParams.get('create') === '1'
@@ -60,9 +62,24 @@ export default function Library() {
 
   const filteredFolders = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
-    if (!q) return folders;
-    return folders.filter((f) => (f.name || '').toLowerCase().includes(q));
-  }, [folders, searchTerm]);
+    const list = q
+      ? folders.filter((f) => (f.name || '').toLowerCase().includes(q))
+      : [...folders];
+
+    list.sort((a, b) => {
+      if (sortBy === 'name') {
+        return (a.name || '').localeCompare(b.name || '');
+      }
+      if (sortBy === 'updated') {
+        return new Date(b.updatedAt || b.createdAt || 0) - new Date(a.updatedAt || a.createdAt || 0);
+      }
+      return (
+        new Date(b.lastAccessedAt || b.updatedAt || b.createdAt || 0) -
+        new Date(a.lastAccessedAt || a.updatedAt || a.createdAt || 0)
+      );
+    });
+    return list;
+  }, [folders, searchTerm, sortBy]);
 
   const closeCreateModal = () => {
     setCreateOpen(false);
@@ -143,32 +160,15 @@ export default function Library() {
     }
   };
 
-  // PLACEHOLDER: static legacy content, wire to real data later
   const headerRight = (
-    <>
-      <button
-        type="button"
-        aria-label="Notifications"
-        className="relative p-2 text-on-surface-variant hover:text-primary transition-colors duration-200 rounded-full hover:bg-surface-variant/50 cursor-pointer"
-      >
-        <span className="material-symbols-outlined">notifications</span>
-        <span className="absolute top-2 right-2 w-2 h-2 bg-primary rounded-full shadow-[0_0_8px_rgba(46,91,255,0.8)]" />
-      </button>
-      <button
-        type="button"
-        aria-label="Quick actions"
-        className="p-2 text-on-surface-variant hover:text-primary transition-colors duration-200 rounded-full hover:bg-surface-variant/50 cursor-pointer"
-      >
-        <span className="material-symbols-outlined">bolt</span>
-      </button>
-      <button
-        type="button"
-        className="hidden md:flex items-center gap-2 bg-primary text-on-primary px-4 py-2 rounded-lg font-label-md text-label-md hover:bg-primary-container hover:text-on-primary-container transition-colors shadow-[0_0_15px_rgba(46,91,255,0.2)] cursor-pointer"
-      >
-        <span className="material-symbols-outlined text-[18px]">add</span>
-        <span>New Session</span>
-      </button>
-    </>
+    <button
+      type="button"
+      onClick={() => setCreateOpen(true)}
+      className="hidden md:flex items-center gap-2 bg-primary text-on-primary px-4 py-2 rounded-lg font-label-md text-label-md hover:bg-primary-container hover:text-on-primary-container transition-colors shadow-[0_0_15px_rgba(46,91,255,0.2)] cursor-pointer"
+    >
+      <span className="material-symbols-outlined text-[18px]">add</span>
+      <span>New Folder</span>
+    </button>
   );
 
   const deleteConfirmMessage = deletingFolder
@@ -178,11 +178,15 @@ export default function Library() {
   return (
     <AppShell
       activePage="library"
-      // PLACEHOLDER: static legacy content, wire to real data later
-      primaryAction={{ label: 'New Study Session', onClick: () => {} }}
+      primaryAction={{ label: 'New Study Session', onClick: () => setCreateOpen(true) }}
       headerRightActions={headerRight}
     >
-      <LibraryToolbar searchTerm={searchTerm} onSearchChange={setSearchTerm} />
+      <LibraryToolbar
+        searchTerm={searchTerm}
+        onSearchChange={setSearchTerm}
+        sortBy={sortBy}
+        onSortChange={setSortBy}
+      />
 
       <RecentFoldersSection
         folders={folders}
@@ -194,6 +198,8 @@ export default function Library() {
         folders={filteredFolders}
         totalFoldersCount={folders.length}
         searchTerm={searchTerm}
+        viewMode={viewMode}
+        onViewModeChange={setViewMode}
         loading={loading}
         loadError={loadError}
         onRetry={loadAllFolders}

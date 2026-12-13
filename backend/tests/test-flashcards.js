@@ -55,6 +55,15 @@ function dispatch(router, { method = "GET", url = "/", body = {}, params = {}, q
       },
       setHeader(k, v) {
         this.headers[k.toLowerCase()] = v;
+      },
+      on() {
+        return this;
+      },
+      off() {
+        return this;
+      },
+      removeListener() {
+        return this;
       }
     };
 
