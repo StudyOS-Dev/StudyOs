@@ -1,6 +1,19 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
+// Remove a path from this list when its page migrates to React, otherwise dev mode proxies to Express and serves a stale built page.
+const LEGACY_PROXY_PATHS = [
+  '/index.html',
+  '/js',
+  '/css',
+  '/images',
+  '/assets',
+];
+
+const legacyProxyConfig = Object.fromEntries(
+  LEGACY_PROXY_PATHS.map((p) => [p, 'http://localhost:3000'])
+);
+
 export default defineConfig(({ command }) => ({
   plugins: [react()],
   base: command === 'build' ? '/react-app/' : '/',
@@ -11,19 +24,7 @@ export default defineConfig(({ command }) => ({
         target: 'http://localhost:3000',
         changeOrigin: false,
       },
-      '/index.html': 'http://localhost:3000',
-      '/dashboard.html': 'http://localhost:3000',
-      '/library.html': 'http://localhost:3000',
-      '/folder.html': 'http://localhost:3000',
-      '/folder-notes.html': 'http://localhost:3000',
-      '/folder-resources.html': 'http://localhost:3000',
-      '/verify-email.html': 'http://localhost:3000',
-      '/forgot-password.html': 'http://localhost:3000',
-      '/reset-password.html': 'http://localhost:3000',
-      '/js': 'http://localhost:3000',
-      '/css': 'http://localhost:3000',
-      '/images': 'http://localhost:3000',
-      '/assets': 'http://localhost:3000',
+      ...legacyProxyConfig,
     },
   },
   build: {

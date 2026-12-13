@@ -18,6 +18,9 @@ const resourceRoutes = require("./routes/resources");
 const chatRoutes = require("./routes/chat");
 const noteRoutes = require("./routes/notes");
 const flashcardRoutes = require("./routes/flashcards");
+const extractionRoutes = require("./routes/extractions");
+const aiRoutes = require("./routes/ai");
+const { recoverStaleExtractions } = require("./services/extraction");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -143,6 +146,12 @@ app.use("/api/notes", noteRoutes);
 // Mount flashcards API
 app.use("/api/flashcards", flashcardRoutes);
 
+// Mount resource & note extraction API
+app.use("/api", extractionRoutes);
+
+// Mount AI utility API
+app.use("/api", aiRoutes);
+
 // Health check endpoint
 app.get("/api/health", (req, res) => {
   res.json({
@@ -180,18 +189,9 @@ function sendReactApp(res) {
 
 // Non-React HTML page groups for server-side access control
 const publicHtmlPages = new Set([
-  "index.html",
-  "verify-email.html",
-  "forgot-password.html",
-  "reset-password.html"
+  "index.html"
 ]);
-const protectedHtmlPages = new Set([
-  "dashboard.html",
-  "library.html",
-  "folder.html",
-  "folder-notes.html",
-  "folder-resources.html"
-]);
+const protectedHtmlPages = new Set();
 
 // Helper to set strict no-cache headers to prevent browser bfcache and history back navigation leaks
 function setNoCacheHeaders(res) {
@@ -236,32 +236,23 @@ app.get(["/signup", "/signup.html"], redirectIfAuthenticated, (req, res) => {
   return sendReactApp(res);
 });
 
-// Public email verification page (redirects to /dashboard.html if already logged in)
+// Public email verification page (React SPA, redirects to /dashboard.html if already logged in)
 app.get(["/verify-email", "/verify-email.html"], redirectIfAuthenticated, (req, res) => {
-  res.sendFile(path.join(FRONTEND_HTML_DIR, "verify-email.html"));
+  return sendReactApp(res);
 });
 
-// Public forgot password page (redirects to /dashboard.html if already logged in)
+// Public forgot password page (React SPA, redirects to /dashboard.html if already logged in)
 app.get(["/forgot-password", "/forgot-password.html"], redirectIfAuthenticated, (req, res) => {
-  res.sendFile(path.join(FRONTEND_HTML_DIR, "forgot-password.html"));
+  return sendReactApp(res);
 });
 
-// Public reset password page (always accessible so reset email links work)
+// Public reset password page (React SPA, always accessible so reset email links work)
 app.get(["/reset-password", "/reset-password.html"], (req, res) => {
   setNoCacheHeaders(res);
-  res.sendFile(path.join(FRONTEND_HTML_DIR, "reset-password.html"));
+  return sendReactApp(res);
 });
 
-// Server-side protected React SPA routes (Notes & Flashcards)
-app.get(
-  ["/notes", "/notes.html", "/flashcards", "/flashcards.html", "/flashcards/*splat"],
-  requireAuth,
-  (req, res) => {
-    return sendReactApp(res);
-  }
-);
-
-// Server-side protected non-React pages
+// Server-side protected React SPA routes (Dashboard, Library, Folder Workspace, Notes & Flashcards)
 app.get(
   [
     "/dashboard",
@@ -273,16 +264,16 @@ app.get(
     "/folder-notes",
     "/folder-notes.html",
     "/folder-resources",
-    "/folder-resources.html"
+    "/folder-resources.html",
+    "/notes",
+    "/notes.html",
+    "/flashcards",
+    "/flashcards.html",
+    "/flashcards/*splat"
   ],
   requireAuth,
   (req, res) => {
-    // Determine the target HTML file name
-    let filename = req.path.replace(/^\//, "");
-    if (!filename.endsWith(".html")) {
-      filename += ".html";
-    }
-    res.sendFile(path.join(FRONTEND_HTML_DIR, filename));
+    return sendReactApp(res);
   }
 );
 
@@ -332,6 +323,11 @@ async function startServer() {
       serverSelectionTimeoutMS: 5000
     });
     console.log("✅ MongoDB Atlas connected successfully.");
+
+    // Recover any extraction jobs interrupted during a prior server shutdown
+    recoverStaleExtractions({ recoverAllProcessingOnBoot: true }).catch((err) => {
+      console.error("StudyOS Extraction: Recovery failed:", err);
+    });
 
     app.listen(PORT, () => {
       console.log(`✅ StudyOS running at http://localhost:${PORT}`);

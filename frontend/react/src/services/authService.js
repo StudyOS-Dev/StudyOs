@@ -31,6 +31,46 @@ export async function signup({ name, email, username, password, confirmPassword 
   });
 }
 
+export async function verifyOtp({ email, otp, code }) {
+  return apiRequest('/api/auth/verify-otp', {
+    method: 'POST',
+    body: { email, otp: otp ?? code },
+    redirectOn401: false,
+  });
+}
+
+export async function resendOtp({ email }) {
+  return apiRequest('/api/auth/resend-otp', {
+    method: 'POST',
+    body: { email },
+    redirectOn401: false,
+  });
+}
+
+export async function forgotPassword({ email }) {
+  return apiRequest('/api/auth/forgot-password', {
+    method: 'POST',
+    body: { email },
+    redirectOn401: false,
+  });
+}
+
+export async function validateResetToken(token) {
+  return apiRequest(`/api/auth/reset-password?token=${encodeURIComponent(token)}`, {
+    method: 'GET',
+    cache: 'no-store',
+    redirectOn401: false,
+  });
+}
+
+export async function resetPassword({ token, password, confirmPassword }) {
+  return apiRequest('/api/auth/reset-password', {
+    method: 'POST',
+    body: { token, password, confirmPassword },
+    redirectOn401: false,
+  });
+}
+
 export async function logout() {
   const res = await fetch('/api/auth/logout', {
     method: 'POST',

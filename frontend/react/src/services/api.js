@@ -14,16 +14,17 @@ export class ApiError extends Error {
 
 export async function apiRequest(url, options = {}) {
   const { redirectOn401 = true, headers = {}, body, ...rest } = options;
+  const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
 
   const response = await fetch(url, {
     credentials: 'same-origin',
     headers: {
       Accept: 'application/json',
-      ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      ...(body !== undefined && !isFormData ? { 'Content-Type': 'application/json' } : {}),
       ...headers,
     },
     ...(body !== undefined
-      ? { body: typeof body === 'string' ? body : JSON.stringify(body) }
+      ? { body: isFormData || typeof body === 'string' ? body : JSON.stringify(body) }
       : {}),
     ...rest,
   });

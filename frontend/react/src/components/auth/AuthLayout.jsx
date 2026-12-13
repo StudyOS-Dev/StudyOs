@@ -1,4 +1,5 @@
 import { ArrowLeft, CheckCircle2, GraduationCap } from 'lucide-react';
+import AppLink from '../routing/AppLink';
 
 export default function AuthLayout({
   leftHeading,
@@ -6,6 +7,8 @@ export default function AuthLayout({
   quote,
   quoteAuthor,
   features = [],
+  backTo = 'landing',
+  backLabel = 'Back to homepage',
   maxWidthClass = 'md:max-w-[480px]',
   children,
 }) {
@@ -25,12 +28,12 @@ export default function AuthLayout({
         />
 
         {/* Brand Logo */}
-        <a href="/index.html" className="relative z-10 inline-flex items-center gap-2.5 no-underline w-fit">
+        <AppLink to="landing" className="relative z-10 inline-flex items-center gap-2.5 no-underline w-fit">
           <div className="w-8 h-8 rounded-lg bg-[#2e5bff] flex items-center justify-center">
             <GraduationCap className="w-4 h-4 text-[#efefff]" aria-hidden="true" />
           </div>
           <span className="font-display text-lg font-bold text-[#b8c3ff]">StudyOS</span>
-        </a>
+        </AppLink>
 
         {/* Value Proposition / Quote */}
         <div className="relative z-10">
@@ -67,13 +70,13 @@ export default function AuthLayout({
       <main
         className={`w-full ${maxWidthClass} shrink-0 bg-[#0d1630] border-l border-[#434656]/30 flex flex-col justify-center px-6 py-8 md:px-10 md:py-12 overflow-y-auto`}
       >
-        <a
-          href="/index.html"
+        <AppLink
+          to={backTo}
           className="inline-flex items-center gap-1.5 text-[13px] text-[#8e90a2] hover:text-[#c4c5d9] transition-colors mb-8 w-fit no-underline"
         >
           <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-          <span>Back to homepage</span>
-        </a>
+          <span>{backLabel}</span>
+        </AppLink>
 
         {children}
 

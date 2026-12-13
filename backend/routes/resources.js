@@ -9,6 +9,7 @@ const Resource = require("../models/Resource");
 const Folder = require("../models/Folder");
 const Conversation = require("../models/Conversation");
 const { requireApiAuth } = require("../middleware/auth");
+const { enqueueExtraction, deleteExtractionsForResource } = require("../services/extraction");
 
 const router = express.Router();
 
@@ -192,10 +193,20 @@ router.post("/folders/:folderId/resources", async (req, res, next) => {
       await resource.save();
 
       const resourceJson = resource.toJSON();
-      return res.status(201).json({
+      res.status(201).json({
         ...resourceJson,
         resource: resourceJson
       });
+
+      // Fire-and-forget asynchronous extraction after upload response is sent
+      enqueueExtraction({
+        owner: req.session.user.id,
+        sourceType: "resource",
+        sourceId: resource._id.toString()
+      }).catch((extractErr) => {
+        console.error("StudyOS Extraction: Failed to enqueue after resource upload:", extractErr);
+      });
+      return;
     } catch (dbErr) {
       // Partial failure cleanup: remove newly written disk file if MongoDB save fails
       if (savedFilePath) {
@@ -405,6 +416,13 @@ router.delete("/resources/:id", async (req, res, next) => {
       { owner: req.session.user.id },
       { $pull: { attachments: { itemId: id, type: "resource" } } }
     );
+
+    // Non-blocking cleanup of extracted text and chunks
+    try {
+      await deleteExtractionsForResource(req.session.user.id, id);
+    } catch (cleanupErr) {
+      console.error("StudyOS Extraction: Failed to clean up resource extraction:", cleanupErr);
+    }
 
     return res.status(200).json({ message: "Resource deleted successfully." });
   } catch (error) {

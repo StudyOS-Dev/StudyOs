@@ -15,6 +15,8 @@ import {
 } from 'lucide-react';
 import CreateNoteButton from './CreateNoteButton';
 import HeaderUserProfile from '../layout/HeaderUserProfile';
+import AppLink from '../routing/AppLink';
+import { getRouteHref } from '../../config/routes';
 
 export default function NotesLayout({
   noteTitle,
@@ -50,9 +52,9 @@ export default function NotesLayout({
     return () => document.removeEventListener('mousedown', handleOutside);
   }, []);
 
-  const backHref = navigationFolder
-    ? `/folder-notes.html?id=${encodeURIComponent(navigationFolder.id)}`
-    : '/library.html';
+  const backRouteName = navigationFolder ? 'folderNotes' : 'library';
+  const backQuery = navigationFolder ? { id: navigationFolder.id } : undefined;
+  const backHref = getRouteHref(backRouteName, backQuery);
   const backTitle = navigationFolder ? 'Back to Folder Notes' : 'Back to Library';
 
   return (
@@ -73,22 +75,23 @@ export default function NotesLayout({
 
           <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-xs md:text-sm font-semibold text-[#c4c5d9] min-w-0">
             {navigationFolder ? (
-              <a
-                href={backHref}
+              <AppLink
+                to="folderNotes"
+                query={{ id: navigationFolder.id }}
                 onClick={(e) => onNavigateBack?.(e, backHref)}
                 className="flex items-center gap-1.5 hover:text-[#b8c3ff] transition-colors shrink-0"
               >
                 <Folder className="w-4 h-4" aria-hidden="true" />
                 <span className="truncate max-w-[120px]">{navigationFolder.name}</span>
-              </a>
+              </AppLink>
             ) : (
-              <a
-                href="/library.html"
-                onClick={(e) => onNavigateBack?.(e, '/library.html')}
+              <AppLink
+                to="library"
+                onClick={(e) => onNavigateBack?.(e, backHref)}
                 className="hover:text-[#b8c3ff] transition-colors shrink-0"
               >
                 Library
-              </a>
+              </AppLink>
             )}
             <span className="text-[#8e90a2]">/</span>
             <h1 className="text-[#dae2fd] font-semibold truncate max-w-[140px] md:max-w-[260px] text-xs md:text-sm">
@@ -225,15 +228,16 @@ export default function NotesLayout({
             )}
           </div>
 
-          <a
-            href={backHref}
+          <AppLink
+            to={backRouteName}
+            query={backQuery}
             onClick={(e) => onNavigateBack?.(e, backHref)}
             title={backTitle}
             aria-label={backTitle}
             className="p-2 text-[#c4c5d9] hover:text-[#dae2fd] hover:bg-[#2d3449]/50 rounded-lg transition-colors flex items-center justify-center"
           >
             <X className="w-5 h-5" aria-hidden="true" />
-          </a>
+          </AppLink>
 
           <div className="pl-1 border-l border-[#434656]/30">
             <HeaderUserProfile compact />
@@ -259,13 +263,23 @@ export default function NotesLayout({
           className="fixed bottom-6 left-6 z-50 bg-[#222a3d]/95 backdrop-blur-xl border border-[#2e5bff]/40 rounded-xl px-4 py-2.5 text-xs text-[#dae2fd] shadow-2xl flex items-center gap-2 max-w-sm"
         >
           <span>{toast.message}</span>
-          {toast.linkHref && (
-            <a
-              href={toast.linkHref}
+          {toast.linkTo ? (
+            <AppLink
+              to={toast.linkTo}
+              query={toast.linkQuery}
               className="underline font-semibold text-[#b8c3ff] ml-1 shrink-0"
             >
               {toast.linkLabel}
-            </a>
+            </AppLink>
+          ) : (
+            toast.linkHref && (
+              <a
+                href={toast.linkHref}
+                className="underline font-semibold text-[#b8c3ff] ml-1 shrink-0"
+              >
+                {toast.linkLabel}
+              </a>
+            )
           )}
         </div>
       )}

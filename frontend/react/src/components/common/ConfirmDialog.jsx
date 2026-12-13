@@ -78,7 +78,7 @@ export default function ConfirmDialog({
         </button>
       </div>
 
-      <p className="text-sm text-[#c4c5d9] leading-relaxed mb-6 pl-13">{message}</p>
+      <p className="text-sm text-[#c4c5d9] leading-relaxed mb-6 pl-13 whitespace-pre-line">{message}</p>
 
       <div className="flex items-center justify-end gap-3">
         <button

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, LayoutDashboard, Library, LogOut, Layers, FileText } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import { getInitials } from '../../utils/formatters';
+import AppLink from '../routing/AppLink';
 
 export default function HeaderUserProfile({ compact = false }) {
   const { user, logout } = useAuth();
@@ -113,38 +114,42 @@ export default function HeaderUserProfile({ compact = false }) {
           </div>
 
           <div className="py-1">
-            <a
-              href="/dashboard.html"
+            <AppLink
+              to="dashboard"
+              onClick={() => setOpen(false)}
               role="menuitem"
               className="flex items-center gap-2.5 px-4 py-2 text-[#c4c5d9] hover:text-[#dae2fd] hover:bg-[#2d3449]/60 transition-colors"
             >
               <LayoutDashboard className="w-4 h-4 text-[#b8c3ff]" aria-hidden="true" />
               <span>Dashboard</span>
-            </a>
-            <a
-              href="/library.html"
+            </AppLink>
+            <AppLink
+              to="library"
+              onClick={() => setOpen(false)}
               role="menuitem"
               className="flex items-center gap-2.5 px-4 py-2 text-[#c4c5d9] hover:text-[#dae2fd] hover:bg-[#2d3449]/60 transition-colors"
             >
               <Library className="w-4 h-4 text-[#b8c3ff]" aria-hidden="true" />
               <span>Library</span>
-            </a>
-            <a
-              href="/flashcards.html"
+            </AppLink>
+            <AppLink
+              to="flashcards"
+              onClick={() => setOpen(false)}
               role="menuitem"
               className="flex items-center gap-2.5 px-4 py-2 text-[#c4c5d9] hover:text-[#dae2fd] hover:bg-[#2d3449]/60 transition-colors"
             >
               <Layers className="w-4 h-4 text-[#b8c3ff]" aria-hidden="true" />
               <span>Flashcards</span>
-            </a>
-            <a
-              href="/notes.html"
+            </AppLink>
+            <AppLink
+              to="notes"
+              onClick={() => setOpen(false)}
               role="menuitem"
               className="flex items-center gap-2.5 px-4 py-2 text-[#c4c5d9] hover:text-[#dae2fd] hover:bg-[#2d3449]/60 transition-colors"
             >
               <FileText className="w-4 h-4 text-[#b8c3ff]" aria-hidden="true" />
               <span>Smart Notes</span>
-            </a>
+            </AppLink>
           </div>
 
           <div className="pt-1 border-t border-[#434656]/30">
