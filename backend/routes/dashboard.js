@@ -1,6 +1,8 @@
 const express = require("express");
+const mongoose = require("mongoose");
 const Note = require("../models/Note");
 const Folder = require("../models/Folder");
+const Resource = require("../models/Resource");
 const Conversation = require("../models/Conversation");
 const FlashcardDeck = require("../models/FlashcardDeck");
 const { requireApiAuth } = require("../middleware/auth");
@@ -70,90 +72,191 @@ function computeStudyStreakDays(timestamps) {
   return streak;
 }
 
+function toCountMap(rows) {
+  const map = new Map();
+  for (const row of rows) {
+    if (row._id) map.set(row._id.toString(), row.count || 0);
+  }
+  return map;
+}
+
 /**
  * GET /api/dashboard
- * Returns real user statistics (notes created, flashcards reviewed, streak, folders, decks)
- * and the 5 most recent AI study conversations.
+ * Returns real user statistics, recently viewed folders, recent flashcards, recent notes,
+ * recent AI study conversations, and lightweight search items for the knowledge base bar.
  */
 router.get("/", async (req, res, next) => {
   try {
     const userId = req.session.user.id;
+    const ownerObjectId = new mongoose.Types.ObjectId(userId);
 
-    const [notesCount, foldersCount, decks, recentConvs, recentNotes, convDates] =
-      await Promise.all([
-        Note.countDocuments({ owner: userId }),
-        Folder.countDocuments({ owner: userId }),
-        FlashcardDeck.find({ userId })
-          .select("cards.status cards.lastReviewedAt updatedAt")
-          .lean(),
-        Conversation.find({ owner: userId })
-          .sort({ updatedAt: -1 })
-          .limit(5)
-          .populate("folder", "name")
-          .select("title folder messageCount updatedAt messages")
-          .lean(),
-        Note.find({ owner: userId })
-          .sort({ updatedAt: -1 })
-          .limit(60)
-          .select("updatedAt")
-          .lean(),
-        Conversation.find({ owner: userId })
-          .sort({ updatedAt: -1 })
-          .limit(60)
-          .select("updatedAt")
-          .lean()
-      ]);
+    const [
+      allFolders,
+      noteCountsAgg,
+      resourceCountsAgg,
+      chatCountsAgg,
+      decks,
+      recentConvs,
+      recentNotesDocs
+    ] = await Promise.all([
+      Folder.find({ owner: userId }).sort({ lastAccessedAt: -1, updatedAt: -1 }).lean(),
+      Note.aggregate([
+        { $match: { owner: ownerObjectId, folder: { $ne: null } } },
+        { $group: { _id: "$folder", count: { $sum: 1 } } }
+      ]),
+      Resource.aggregate([
+        { $match: { owner: ownerObjectId, folder: { $ne: null } } },
+        { $group: { _id: "$folder", count: { $sum: 1 } } }
+      ]),
+      Conversation.aggregate([
+        { $match: { owner: ownerObjectId, folder: { $ne: null } } },
+        { $group: { _id: "$folder", count: { $sum: 1 } } }
+      ]),
+      FlashcardDeck.find({ userId })
+        .sort({ updatedAt: -1, createdAt: -1 })
+        .select("title subject colorTheme folderId cards.status cards.lastReviewedAt updatedAt createdAt")
+        .lean(),
+      Conversation.find({ owner: userId })
+        .sort({ updatedAt: -1 })
+        .limit(20)
+        .populate("folder", "name")
+        .select("title folder messageCount updatedAt messages")
+        .lean(),
+      Note.find({ owner: userId })
+        .sort({ updatedAt: -1 })
+        .limit(30)
+        .select("_id title folder preview wordCount updatedAt")
+        .lean()
+    ]);
+
+    const noteCountMap = toCountMap(noteCountsAgg);
+    const resourceCountMap = toCountMap(resourceCountsAgg);
+    const chatCountMap = toCountMap(chatCountsAgg);
+    const folderNameMap = new Map(allFolders.map((f) => [f._id.toString(), f.name]));
+
+    const notesCount = await Note.countDocuments({ owner: userId });
+
+    const enrichedFolders = allFolders.map((f) => {
+      const id = f._id.toString();
+      const noteCount = noteCountMap.get(id) || 0;
+      const resourceCount = resourceCountMap.get(id) || 0;
+      const chatCount = chatCountMap.get(id) || 0;
+      return {
+        id,
+        name: f.name,
+        lastAccessedAt: f.lastAccessedAt || f.updatedAt || f.createdAt,
+        updatedAt: f.updatedAt,
+        createdAt: f.createdAt,
+        noteCount,
+        resourceCount,
+        chatCount,
+        itemCount: noteCount + resourceCount + chatCount
+      };
+    });
+
+    const recentFolders = enrichedFolders.slice(0, 4);
 
     let flashcardsTotal = 0;
     let flashcardsReviewed = 0;
     let flashcardsKnown = 0;
+    let flashcardsNeedsPractice = 0;
     const activityTimestamps = [];
 
-    for (const deck of decks) {
+    const serializedDecks = decks.map((deck) => {
       const cards = Array.isArray(deck.cards) ? deck.cards : [];
-      flashcardsTotal += cards.length;
+      let deckKnown = 0;
+      let deckNeedsPractice = 0;
+
       for (const card of cards) {
         if (card.status === "known") {
-          flashcardsReviewed++;
+          deckKnown++;
           flashcardsKnown++;
+          flashcardsReviewed++;
         } else if (card.status === "needs-practice") {
+          deckNeedsPractice++;
+          flashcardsNeedsPractice++;
           flashcardsReviewed++;
         }
         if (card.lastReviewedAt) {
           activityTimestamps.push(card.lastReviewedAt);
         }
       }
-      if (deck.updatedAt) activityTimestamps.push(deck.updatedAt);
-    }
 
-    for (const n of recentNotes) {
+      flashcardsTotal += cards.length;
+      if (deck.updatedAt) activityTimestamps.push(deck.updatedAt);
+
+      const folderIdStr = deck.folderId ? deck.folderId.toString() : null;
+      return {
+        id: deck._id.toString(),
+        title: deck.title,
+        subject: deck.subject || "General",
+        colorTheme: deck.colorTheme || "cobalt",
+        folderId: folderIdStr,
+        folderName: folderIdStr ? folderNameMap.get(folderIdStr) || null : null,
+        cardCount: cards.length,
+        knownCount: deckKnown,
+        needsPracticeCount: deckNeedsPractice,
+        progressPercent: cards.length > 0 ? Math.round((deckKnown / cards.length) * 100) : 0,
+        updatedAt: deck.updatedAt || deck.createdAt,
+        createdAt: deck.createdAt
+      };
+    });
+
+    for (const n of recentNotesDocs) {
       if (n.updatedAt) activityTimestamps.push(n.updatedAt);
     }
-    for (const c of convDates) {
+    for (const c of recentConvs) {
       if (c.updatedAt) activityTimestamps.push(c.updatedAt);
     }
 
-    const recentChats = recentConvs.map((conv) => ({
+    const mappedChats = recentConvs.map((conv) => ({
       id: conv._id.toString(),
-      folderId: conv.folder && conv.folder._id ? conv.folder._id.toString() : conv.folder?.toString() || null,
+      folderId:
+        conv.folder && conv.folder._id
+          ? conv.folder._id.toString()
+          : conv.folder?.toString() || null,
       folderName: conv.folder && conv.folder.name ? conv.folder.name : "Study Folder",
       title: conv.title || "Untitled Chat",
       preview: buildChatPreview(conv.messages),
-      messageCount: typeof conv.messageCount === "number" ? conv.messageCount : (conv.messages?.length || 0),
+      messageCount:
+        typeof conv.messageCount === "number" ? conv.messageCount : conv.messages?.length || 0,
       updatedAt: conv.updatedAt
     }));
+
+    const mappedNotes = recentNotesDocs.map((n) => {
+      const fId = n.folder ? n.folder.toString() : null;
+      return {
+        id: n._id.toString(),
+        title: n.title || "Untitled Note",
+        preview: typeof n.preview === "string" ? n.preview : "",
+        wordCount: typeof n.wordCount === "number" ? n.wordCount : 0,
+        folderId: fId,
+        folderName: fId ? folderNameMap.get(fId) || null : null,
+        updatedAt: n.updatedAt
+      };
+    });
 
     return res.json({
       stats: {
         notesCount,
-        foldersCount,
+        foldersCount: allFolders.length,
         decksCount: decks.length,
         flashcardsTotal,
         flashcardsReviewed,
         flashcardsKnown,
+        flashcardsNeedsPractice,
         streakDays: computeStudyStreakDays(activityTimestamps)
       },
-      recentChats
+      recentFolders,
+      recentFlashcards: serializedDecks.slice(0, 4),
+      recentNotes: mappedNotes.slice(0, 3),
+      recentChats: mappedChats.slice(0, 4),
+      searchCatalog: {
+        folders: enrichedFolders.slice(0, 40),
+        flashcards: serializedDecks.slice(0, 40),
+        notes: mappedNotes.slice(0, 40),
+        chats: mappedChats.slice(0, 20)
+      }
     });
   } catch (error) {
     next(error);

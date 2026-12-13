@@ -1,7 +1,12 @@
 /**
- * Hero heading, real-time folder search input, and legacy filter chips for Library.
+ * Hero heading, real-time folder search input, and folder sort selector for Library.
  */
-export default function LibraryToolbar({ searchTerm, onSearchChange }) {
+export default function LibraryToolbar({
+  searchTerm,
+  onSearchChange,
+  sortBy = 'recent',
+  onSortChange,
+}) {
   return (
     <section className="mb-12">
       <h2 className="font-display-lg text-display-lg text-on-surface mb-6 drop-shadow-md">
@@ -20,33 +25,32 @@ export default function LibraryToolbar({ searchTerm, onSearchChange }) {
               type="text"
               value={searchTerm}
               onChange={(e) => onSearchChange(e.target.value)}
-              placeholder="Find specific subjects or documents..."
-              aria-label="Find specific subjects or documents"
+              placeholder="Find specific folders or subjects..."
+              aria-label="Find specific folders or subjects"
               className="w-full bg-transparent border-none py-2 text-on-surface font-body-md text-body-md placeholder-on-surface-variant/50 focus:outline-none focus:ring-0"
             />
           </div>
         </div>
 
-        {/* // PLACEHOLDER: static legacy content, wire to real data later */}
-        <div className="flex items-center gap-3 overflow-x-auto pb-2 sm:pb-0 w-full sm:w-auto">
-          <button
-            type="button"
-            className="px-5 py-2 rounded-full bg-primary-container text-on-primary-container font-label-md text-label-md border border-primary/30 shadow-[0_0_10px_rgba(46,91,255,0.2)] flex-shrink-0 transition-all hover:scale-105 cursor-pointer"
+        {/* Folder Sort Controls */}
+        <div className="flex items-center gap-2.5 w-full sm:w-auto justify-end">
+          <label
+            htmlFor="library-sort"
+            className="text-xs font-label-md text-on-surface-variant flex items-center gap-1.5"
           >
-            All
-          </button>
-          <button
-            type="button"
-            className="px-5 py-2 rounded-full bg-surface-variant/50 text-on-surface-variant font-label-md text-label-md border border-outline-variant/30 hover:bg-surface-variant hover:text-on-surface transition-all flex-shrink-0 hover:scale-105 cursor-pointer"
+            <span className="material-symbols-outlined text-[18px] text-primary">sort</span>
+            <span>Sort:</span>
+          </label>
+          <select
+            id="library-sort"
+            value={sortBy}
+            onChange={(e) => onSortChange?.(e.target.value)}
+            className="bg-surface-container-high border border-outline-variant/40 rounded-xl px-3.5 py-2 text-xs font-label-md text-on-surface focus:border-primary focus:outline-none cursor-pointer"
           >
-            Notes
-          </button>
-          <button
-            type="button"
-            className="px-5 py-2 rounded-full bg-surface-variant/50 text-on-surface-variant font-label-md text-label-md border border-outline-variant/30 hover:bg-surface-variant hover:text-on-surface transition-all flex-shrink-0 hover:scale-105 cursor-pointer"
-          >
-            Flashcards
-          </button>
+            <option value="recent">Recently Viewed</option>
+            <option value="updated">Recently Modified</option>
+            <option value="name">Name (A–Z)</option>
+          </select>
         </div>
       </div>
     </section>
